@@ -69,6 +69,16 @@ collectors:
       "00:00:00:00:00:00": sw-rack
     interval: 10
 
+  # Netgear Plus / smart-managed switches without SNMP (GS105E, GS108E, GS108PE…): per-port counters
+  # over NSDP, keyed <device>/<port number>. Needs no password, but the dashboard must be on the
+  # switch's LAN with host networking (NSDP replies are broadcasts) - see docker-compose.yml.
+  - id: sw-desk
+    kind: nsdp
+    enabled: false
+    device: sw-desk # NetBox device name; its interfaces named "1".."8"
+    mac: "00:00:00:00:00:00" # the switch's MAC, from its label
+    interval: 10
+
   # --- Only if you run them. Download clients need `host` so their traffic is attributed. ---
   # - { id: sabnzbd, kind: sabnzbd, host: srv-01, url: http://srv-01:8080, apiKey: ${SABNZBD_API_KEY} }
   # - { id: qbittorrent, kind: qbittorrent, host: srv-01, url: http://srv-01:8081, username: ${QBIT_USER:-admin}, password: ${QBIT_PASS} }

@@ -7,6 +7,9 @@ services:
     restart: unless-stopped
     ports:
       - "8787:8787"
+    # The `nsdp` collector (Netgear Plus switches) talks in LAN broadcasts, which don't cross
+    # Docker's bridge. To use it, run on the host's network instead (the app still listens on 8787):
+    # network_mode: host
     env_file: .env
     environment:
       LAB_CONFIG: /app/config/lab.yaml

@@ -5,6 +5,7 @@ import { cfg, testContext } from './helpers.ts';
 const minimal: Record<string, Record<string, unknown>> = {
   snmp: { host: '192.0.2.1', interval: 5 },
   unifi: { url: 'https://192.0.2.2', username: 'u', password: 'p', devices: { '00:00:00:00:00:0a': 'flex-a' }, interval: 10 },
+  nsdp: { device: 'sw-desk', mac: '02:00:5e:10:20:30', interval: 10 },
   ping: { targets: { internet: '1.1.1.1' }, interval: 5 },
   docker: { url: 'http://192.0.2.3:2375', interval: 15 },
   glances: { host: 'switchyard', url: 'http://192.0.2.4:61208', interval: 10 },
@@ -13,7 +14,7 @@ const minimal: Record<string, Record<string, unknown>> = {
 };
 
 const domain: Record<string, string> = {
-  snmp: 'ifaces', unifi: 'ifaces', ping: 'ping', docker: 'containers', glances: 'hosts', gluetun: 'vpn', tailscale: 'tailscale',
+  snmp: 'ifaces', unifi: 'ifaces', nsdp: 'ifaces', ping: 'ping', docker: 'containers', glances: 'hosts', gluetun: 'vpn', tailscale: 'tailscale',
 };
 
 describe('NETWORK_FACTORIES', () => {

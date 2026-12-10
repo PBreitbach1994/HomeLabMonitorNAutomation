@@ -61,6 +61,7 @@ what the collector reports:
 - **SNMP**: the interface's `ifName` (MikroTik `ether1`/`sfp-sfpplus1`, Cisco `Gi1/0/1`…). Check with
   `snmpwalk -v2c -c <community> <ip> 1.3.6.1.2.1.31.1.1.1.1`.
 - **UniFi**: the port name shown in the controller (default `Port 1`…), or the port number.
+- **Netgear (NSDP)**: the port number, so name the interfaces `1`…`8`.
 
 The NetBox community device-type library usually uses the vendor's names already.
 

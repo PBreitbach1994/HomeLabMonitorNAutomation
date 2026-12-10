@@ -81,8 +81,8 @@ Beams carry particles proportional to throughput. Under each host: its container
 
 ```
  ┌──────────────── collectors (one per source, own interval) ────────────────┐
- │ snmp · unifi · ping · docker · glances · sabnzbd · qbittorrent · slskd      │
- │ sonarr/radarr/lidarr · seerr · plex · gluetun · tailscale · simulator         │
+ │ snmp · unifi · nsdp · ping · docker · glances · sabnzbd · qbittorrent       │
+ │ slskd · sonarr/radarr/lidarr · seerr · plex · gluetun · tailscale · simulator │
  └──────────────┬─────────────────────────────────────────────────────────────┘
                 │  normalized FACTS (counters, queues, history, health…)
                 ▼
@@ -132,6 +132,7 @@ Mount `/var/run/docker.sock` read-only per host, or point the Docker collector a
 |---|---|---|---|---|---|
 | NetBox | REST `dcim/devices`, `dcim/interfaces` (traced `connected_endpoints`), `circuits/circuits`, `virtualization/virtual-machines`, `ipam/services` | topology, services, collector targets | read-only API token | 5 min | ✓ |
 | Switches (any SNMP) | SNMP IF-MIB `ifHCInOctets/ifHCOutOctets/ifHighSpeed/ifOperStatus` | per-port counters → link rates | SNMPv3 read-only user | 5s | ✓ |
+| Netgear Plus switches | NSDP broadcast read (UDP 63322 → 63321), TLVs `0x1000` port stats, `0x0c00` link speed | per-port rx/tx bytes, speed, up | none on most firmware | 10s | ✓ |
 | UniFi switches | Network app `GET /proxy/network/api/s/default/stat/device` | `port_table[]` rx/tx bytes, speed, up | local admin (read-only) | 10s | ✓ |
 | Ping | ICMP to `1.1.1.1` + gateway | RTT, jitter, loss | — | 5s | 1 |
 | Docker | Engine API `GET /containers/json?all=1` (socket or socket-proxy) | container state/health per service | socket access | 15s | 1 |
