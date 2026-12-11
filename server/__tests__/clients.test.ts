@@ -40,6 +40,17 @@ describe('home network devices', () => {
     expect(buildClients(facts, undefined, [], 61_000 + 10 * 60_000).every((c) => !c.online)).toBe(true); // stale list
   });
 
+  it('puts Proxmox guests and UniFi gear in the right groups', () => {
+    expect(guessGroup({ type: 'Network (Generic)', model: 'Ubiquiti Networks', name: 'USW' })).toBe('Network');
+    const facts = new FactStore();
+    recordClients(facts, [dev('bc:24:11:12:34:56', { name: 'webapp', conn: 'wired', type: 'Desktop' })], 1000);
+    expect(buildClients(facts, undefined, [], 2000)[0]).toMatchObject({ name: 'webapp', group: 'Lab' });
+    expect(buildClients(facts, { 'bc:24:11:12:34:56': { group: 'Computers' } }, [], 2000)[0].group).toBe('Computers');
+    recordClients(facts, [dev('aa:bb:cc:00:00:07', { name: 'HP', ip: '192.168.1.7', conn: 'wired' })], 3000);
+    const named = buildClients(facts, undefined, [{ id: 'pve1', label: 'Proxmox 1', ip: '192.168.1.7/24' }], 3000);
+    expect(named.find((c) => c.mac === 'aa:bb:cc:00:00:07')).toMatchObject({ name: 'Proxmox 1', group: 'Lab' }); // map label beats the router's
+  });
+
   it('forgets devices not seen for a week', () => {
     const facts = new FactStore();
     recordClients(facts, [dev('aa:bb:cc:00:00:01')], 0);

@@ -1,8 +1,9 @@
 // Devices on the home network (from the router's attached-devices list), named and grouped.
 //
-// Names come from your overrides (`clients:` in the config, keyed by MAC), then the router, then the
-// map node with the same IP. Groups come from your overrides, then "Lab" for anything already on
-// the map, then a guess from the router's device type, model and name.
+// Names come from your overrides (`clients:` in the config, keyed by MAC), then the map node with
+// the same IP (your own label beats the router's generic "HP" or "Dell"), then the router. Groups come from your overrides, then "Lab" for anything already on
+// the map or with a Proxmox VE virtual MAC (bc:24:11:…, the default for its containers and VMs),
+// then a guess from the router's device type, model and name.
 
 import type { ClientOverride } from '../config.ts';
 import type { ClientFact, FactStore } from '../facts.ts';
@@ -38,8 +39,11 @@ const GUESSES: [string, RegExp][] = [
   ['TV & streaming', /\b(tv|television|roku|chromecast|fire ?(tv|stick)|apple ?tv|shield|media ?player|streaming|bravia|vizio|sonos|soundbar|set[- ]?top)\b/i],
   ['Computers', /\b(pc|desktop|laptop|notebook|macbook|imac|mac ?mini|windows|computer|chromebook|surface|workstation|printer)\b/i],
   ['Smart home', /\b(echo|alexa|nest|ring|hue|wemo|kasa|tapo|plug|bulb|light|thermostat|camera|cam|doorbell|smart ?home|iot|esp\w*|tuya|shelly|google ?home|speaker|vacuum|roomba|sensor|hub|garage)\b/i],
-  ['Network', /\b(router|access ?point|extender|satellite|orbi|mesh|switch)\b/i],
+  ['Network', /\b(router|access ?point|extender|satellite|orbi|mesh|switch|ubiquiti|unifi)\b/i],
 ];
+
+/** Proxmox VE's own MAC prefix, which it gives every container and VM network card by default. */
+const PROXMOX_OUI = 'bc:24:11:';
 
 export function guessGroup(c: { name: string | null; type: string | null; model: string | null }): string {
   for (const text of [c.type, c.model, c.name]) {
@@ -71,9 +75,9 @@ export function buildClients(
     const wifi = c.conn !== 'wired';
     out.push({
       mac: c.mac,
-      name: o.name ?? c.name ?? node?.label ?? c.model ?? c.mac,
+      name: o.name ?? node?.label ?? c.name ?? c.model ?? c.mac,
       ip: c.ip,
-      group: o.group ?? (node ? 'Lab' : guessGroup(c)),
+      group: o.group ?? (node || c.mac.toLowerCase().startsWith(PROXMOX_OUI) ? 'Lab' : guessGroup(c)),
       conn: wifi ? 'wifi' : 'wired',
       band: wifi ? c.conn : null,
       ssid: c.ssid,
