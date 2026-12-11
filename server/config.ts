@@ -76,6 +76,14 @@ export interface NetboxConfig {
   };
 }
 
+/** Your names and groups for devices on the home network, keyed by MAC address. */
+export interface ClientOverride {
+  name?: string;
+  group?: string;
+  /** Leave this device off the Devices page. */
+  hide?: boolean;
+}
+
 export interface LabConfig {
   lab: { name: string; provider?: string; timezone?: string };
   mode: 'demo' | 'live' | 'mixed';
@@ -85,6 +93,8 @@ export interface LabConfig {
   topology: { nodes: NodeConfig[] };
   services: ServiceConfig[];
   collectors: CollectorConfig[];
+  /** MAC → your name/group for it (any case; "-" or ":" separated). */
+  clients?: Record<string, ClientOverride>;
 }
 
 export const MEDIUM_SPEED: Record<Medium, number> = {
@@ -163,6 +173,7 @@ export function normalizeConfig(raw: Partial<LabConfig>): LabConfig {
     topology: { nodes: raw.topology?.nodes ?? [] },
     services: raw.services ?? [],
     collectors: raw.collectors ?? [],
+    clients: raw.clients,
   };
 }
 

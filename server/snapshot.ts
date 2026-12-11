@@ -11,7 +11,7 @@ import type {
   TrafficState, VolumeState, VpnState,
 } from '../shared/model.ts';
 import { PROTOCOLS, STAGES } from '../shared/model.ts';
-import { guestIfaceKey } from './collectors/network/proxmox.ts';
+import { buildClients, guestIfaceKey } from './derive/clients.ts';
 
 const HEALTH_RANK: Record<Health, number> = { crit: 4, warn: 3, unknown: 2, off: 1, ok: 0 };
 const worst = (...hs: Health[]): Health => hs.reduce((a, b) => (HEALTH_RANK[b] > HEALTH_RANK[a] ? b : a), 'ok');
@@ -330,6 +330,7 @@ export class SnapshotBuilder {
         ? { up: facts.tailscale.up, peersOnline: facts.tailscale.peersOnline }
         : { up: null, peersOnline: null },
       wifi,
+      clients: buildClients(facts, lab.clients, lab.topology.nodes, now),
       plex: { sessions: facts.plex && fresh(facts.plex.at, now) ? facts.plex.sessions : [] },
       traffic,
       sources: [...facts.sources.values()].map((s) => ({ id: s.id, kind: s.kind, ok: s.ok, lastOk: s.lastOk, error: s.lastError, note: s.note })),

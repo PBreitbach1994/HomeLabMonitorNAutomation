@@ -9,6 +9,7 @@ import type {
 } from '../facts.ts';
 import { buildTopology, pathBetween, simKeyFor, type Topology } from '../derive/topology.ts';
 import type { Collector, CollectorContext } from './types.ts';
+import { recordClients } from '../derive/clients.ts';
 
 const MBPS = 1e6;
 const GB = 1e9;
@@ -695,6 +696,27 @@ export class Simulator implements Collector {
   }
 
   private writeWifi(now: number, dt: number) {
+    // A small, made-up household for the Devices page (locally administered MACs, documentation IPs).
+    const demo: [string, string, string, number][] = [
+      ['Living room TV', '5GHz', 'TV', 72], ['Family tablet', '5GHz', 'Tablet', 64], ['Phone 1', '6GHz', 'Smart Phone', 81],
+      ['Phone 2', '5GHz', 'Smart Phone', 58], ['Kitchen speaker', '2.4GHz', 'Smart Speaker', 47], ['Thermostat', '2.4GHz', 'Thermostat', 39],
+      ['Doorbell camera', '2.4GHz', 'Camera', 33], ['Work laptop', '5GHz', 'Laptop', 70], ['Game console', 'wired', 'Game Console', 0],
+    ];
+    recordClients(
+      this.facts,
+      demo.map(([name, conn, type, sig], i) => ({
+        mac: `02:00:5e:00:00:${(i + 16).toString(16)}`,
+        name,
+        ip: `198.51.100.${20 + i}`,
+        conn,
+        ssid: conn === 'wired' ? null : 'Home',
+        linkMbps: conn === 'wired' ? 1000 : conn === '2.4GHz' ? 72 : 866,
+        signal: conn === 'wired' ? null : Math.max(5, Math.min(100, Math.round(sig + (this.rnd() - 0.5) * 6))),
+        type,
+        model: null,
+      })),
+      now,
+    );
     const mesh = this.lab.topology.nodes.filter((n) => n.kind === 'mesh');
     let total = 0;
     mesh.forEach((n) => {

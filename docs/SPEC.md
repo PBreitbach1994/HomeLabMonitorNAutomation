@@ -75,6 +75,15 @@ Beams carry particles proportional to throughput. Under each host: its container
   device details (model, IP, link, uptime, CPU, memory, temp), live links.
 - **VPN tunnel** card, **traffic by protocol** (stacked area, 1h), **busiest right now**, **link utilization**.
 
+### 3.4 Devices (`#/devices`)
+
+- Every device the router has seen this week, from its attached-devices list: online now, on Wi-Fi
+  (by band), wired, weak signal (< 40%).
+- Grouped (Phones & tablets, Computers, TV & streaming, Gaming, Smart home, Network, Lab, Other);
+  names and groups can be set per MAC under `clients:` in the config. Devices whose IP is on the
+  map are grouped as Lab and open that node on the Network view.
+- Search by name/IP/MAC/model; filters All / Wi-Fi / Wired / Offline.
+
 ---
 
 ## 4. Architecture
@@ -135,7 +144,7 @@ Mount `/var/run/docker.sock` read-only per host, or point the Docker collector a
 | Switches (any SNMP) | SNMP IF-MIB `ifHCInOctets/ifHCOutOctets/ifHighSpeed/ifOperStatus` | per-port counters → link rates | SNMPv3 read-only user | 5s | ✓ |
 | Hosts with net-snmp (Linux, Synology, TrueNAS) | SNMP UCD-SNMP-MIB `ssCpuIdle`, `memTotalReal/memAvailReal/memBuffer/memCached`, `hrSystemUptime`, Synology temperature | host CPU/mem/uptime/temp | same SNMP credentials | 5s | ✓ |
 | Service health | `GET <dashboard_health_url>` (up below 500) or a TCP connect for `tcp://host:port` | service tile up/down | — | 30s | ✓ |
-| Netgear routers | SOAP `DeviceConfig:1#GetTrafficMeterStatistics` (today's MB up/down), `DeviceInfo:1#GetSystemInfo` | WAN rates, router CPU/mem | admin login (no read-only account) | 10s | ✓ |
+| Netgear routers | SOAP `DeviceConfig:1#GetTrafficMeterStatistics` (today's MB up/down), `DeviceInfo:1#GetSystemInfo`, `DeviceInfo:1#GetAttachDevice2` (falls back to `GetAttachDevice`, every 60s) | WAN rates, router CPU/mem, attached devices (band, signal, link speed) → Wi-Fi counts + Devices page | admin login (no read-only account) | 10s | ✓ |
 | Netgear Plus switches | NSDP broadcast read (UDP 63322 → 63321), TLVs `0x1000` port stats, `0x0c00` link speed | per-port rx/tx bytes, speed, up | none on most firmware | 10s | ✓ |
 | UniFi switches | Network app `GET /proxy/network/api/s/default/stat/device` | `port_table[]` rx/tx bytes, speed, up | local admin (read-only) | 10s | ✓ |
 | Ping | ICMP to `1.1.1.1` + gateway | RTT, jitter, loss | — | 5s | 1 |

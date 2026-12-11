@@ -78,6 +78,7 @@ export function Header({
         <nav className="nav" aria-label="Views">
           <button className={route === 'overview' ? 'on' : ''} onClick={() => go('overview')}>Overview</button>
           <button className={route === 'network' ? 'on' : ''} onClick={() => go('network')}>Network</button>
+          <button className={route === 'devices' ? 'on' : ''} onClick={() => go('devices')}>Devices</button>
         </nav>
         <div className="menu" ref={menu}>
           <button className="menu-btn" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>

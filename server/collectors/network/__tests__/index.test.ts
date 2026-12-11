@@ -17,7 +17,7 @@ const minimal: Record<string, Record<string, unknown>> = {
 };
 
 const domain: Record<string, string | string[]> = {
-  snmp: 'ifaces', unifi: 'ifaces', nsdp: 'ifaces', proxmox: ['hosts', 'containers'], health: 'http', netgear: 'ifaces', ping: 'ping', docker: 'containers', glances: 'hosts', gluetun: 'vpn', tailscale: 'tailscale',
+  snmp: 'ifaces', unifi: 'ifaces', nsdp: 'ifaces', proxmox: ['hosts', 'containers'], health: 'http', netgear: ['ifaces', 'wifi'], ping: 'ping', docker: 'containers', glances: 'hosts', gluetun: 'vpn', tailscale: 'tailscale',
 };
 
 describe('NETWORK_FACTORIES', () => {

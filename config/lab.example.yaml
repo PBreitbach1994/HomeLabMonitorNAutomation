@@ -103,8 +103,10 @@ collectors:
     nics: { 'Ethernet': eth0 }
 
   # Netgear routers (Nighthawk/Orbi): internet traffic from the router's Traffic Meter over its SOAP API,
-  # written as <device>/<wan>, plus CPU/memory where the firmware reports them. Needs the admin login
-  # and the Traffic Meter switched on. The SOAP port is in http://<router>/currentsetting.htm.
+  # written as <device>/<wan>, plus CPU/memory where the firmware reports them. Once a minute it also
+  # reads the attached-devices list for the Wi-Fi counts and the Devices page (`clients: false` to skip).
+  # Needs the admin login and the Traffic Meter switched on. The SOAP port is in
+  # http://<router>/currentsetting.htm.
   - id: router
     kind: netgear
     enabled: false
@@ -112,6 +114,7 @@ collectors:
     password: ${ROUTER_PASS} # username defaults to admin
     device: gw-01 # NetBox device name of the router
     # mirror: [isp-box/wan0] # also measure an ISP box in front that serves only this router
+    # clientsInterval: 60 # seconds between device-list reads
     interval: 10
 
   # Netgear Plus / smart-managed switches without SNMP (GS105E, GS108E, GS108PE…): per-port counters
@@ -135,3 +138,11 @@ collectors:
   # - { id: plex, kind: plex, host: nas-01, url: http://nas-01:32400, token: ${PLEX_TOKEN}, clients: {} }
   # - { id: gluetun, kind: gluetun, host: srv-01, url: http://srv-01:8000, apiKey: ${GLUETUN_API_KEY:-} }
   # - { id: tailscale, kind: tailscale, socket: /var/run/tailscale/tailscaled.sock }
+
+# Your names and groups for devices on the Devices page, keyed by MAC (any case, ":" or "-").
+# Without an entry a device keeps the router's name and a guessed group; anything whose IP is on
+# the map goes under "Lab". Groups: Phones & tablets, Computers, TV & streaming, Gaming,
+# Smart home, Network, Lab, Other — or make up your own.
+# clients:
+#   "00:00:5e:00:53:01": { name: Living room TV, group: TV & streaming }
+#   "00:00:5e:00:53:02": { name: Guest phone, hide: true }

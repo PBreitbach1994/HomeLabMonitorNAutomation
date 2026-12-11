@@ -191,6 +191,24 @@ export interface WifiFact {
   at: number;
 }
 
+/** One device on the home network, as the router's attached-devices list reports it. */
+export interface ClientFact {
+  mac: string; // lower-case, colon-separated
+  name: string | null;
+  ip: string | null;
+  /** "wired", or the Wi-Fi band as the router names it ("2.4GHz", "5GHz", "6GHz"). */
+  conn: string;
+  ssid: string | null;
+  linkMbps: number | null;
+  /** Signal strength, 0–100 (the router's own scale). */
+  signal: number | null;
+  /** The router's guess at what it is ("Smart Phone", "TV"…), when it has one. */
+  type: string | null;
+  model: string | null;
+  firstSeen: number;
+  lastSeen: number;
+}
+
 export interface TailscaleFact {
   up: boolean;
   peersOnline: number;
@@ -226,6 +244,10 @@ export class FactStore {
   enclosures = new Map<string, EnclosureFact>();
   mesh = new Map<string, MeshNodeFact>();
   wifi: WifiFact | null = null;
+  /** Devices the router has reported, by MAC — kept a while after they leave so they show as offline. */
+  clients = new Map<string, ClientFact>();
+  /** When the router's device list was last read (0 = never). */
+  clientsAt = 0;
   cameras: CameraEvent[] = [];
   sources = new Map<string, SourceFact>();
   /** Seed for today's WAN byte totals (e.g. from eero usage or the simulator). */

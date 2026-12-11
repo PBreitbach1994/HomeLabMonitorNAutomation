@@ -425,3 +425,26 @@ a { color: inherit; }
 
 .nb-link { margin-left: 10px; font-size: 12.5px; color: var(--accent); text-decoration: none; border-bottom: 1px solid rgba(96, 165, 250, 0.35); }
 .nb-link:hover, .nb-link:focus-visible { border-bottom-color: var(--accent); }
+
+/* Devices page */
+.dev-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dev-search { flex: 1 1 260px; max-width: 420px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; color: inherit; padding: 8px 12px; font: inherit; }
+.dev-filters { display: flex; gap: 4px; }
+.dev-filters button { background: transparent; border: 1px solid var(--border); color: var(--text-2); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.dev-filters button.on { color: inherit; background: var(--panel-2); border-color: #60a5fa; }
+.dev-groups { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); align-items: start; }
+.dev-table tr.off td { opacity: 0.5; }
+.dev-table tr.link { cursor: pointer; }
+.dev-table tr.link:hover td { background: rgba(96, 165, 250, 0.06); }
+.dev-table .dev-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.dev-table .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.dev-table .dot.on { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+.dev-bands { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.band { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); }
+.band.b24 { color: #fcd77a; border-color: rgba(250, 178, 25, 0.4); }
+.band.b5 { color: #93c5fd; border-color: rgba(96, 165, 250, 0.45); }
+.band.b6 { color: #c4b5fd; border-color: rgba(167, 139, 250, 0.45); }
+.band.wired { color: var(--text-3); }
+.sig { display: inline-block; width: 70px; height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; vertical-align: middle; }
+.sig i { display: block; height: 100%; }
+@media (max-width: 700px) { .dev-groups { grid-template-columns: 1fr; } }

@@ -7,6 +7,7 @@
 // a service tile finds its guest with `dashboard_container: "<vmid>"`. Give several `urls` (one
 // per cluster node) and the collector moves on to the next when one is down.
 
+import { guestIfaceKey } from '../../derive/clients.ts';
 import type { CollectorConfig } from '../../config.ts';
 import type { ContainerFact, ContainerState, HostFact } from '../../facts.ts';
 import type { Collector, CollectorContext } from '../types.ts';
@@ -21,7 +22,7 @@ export interface ProxmoxResources {
 }
 
 /** facts.ifaces key for a guest's traffic; the snapshot reads the same key for its service tile. */
-export const guestIfaceKey = (name: string) => `guest:${name}`;
+export { guestIfaceKey };
 
 const STATE: Record<string, ContainerState> = { running: 'running', stopped: 'exited', paused: 'paused', suspended: 'paused' };
 

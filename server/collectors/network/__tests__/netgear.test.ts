@@ -1,16 +1,16 @@
 import type { ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createNetgear, mbToBytes, parseSoap, soapEnvelope } from '../netgear.ts';
+import { connOf, createNetgear, mbToBytes, parseAttachedDevices, parseSoap, soapEnvelope } from '../netgear.ts';
 import { cfg, serve, testContext, type TestServer } from './helpers.ts';
 
 const MB = 1024 * 1024;
 
-function reply(res: ServerResponse, method: string, code: string, fields: Record<string, string> = {}, cookie?: string) {
+function reply(res: ServerResponse, method: string, code: string, fields: Record<string, string> = {}, cookie?: string, raw = '') {
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
 <SOAP-ENV:Body>
 <m:${method}Response xmlns:m="urn:NETGEAR-ROUTER:service:DeviceConfig:1">
-${Object.entries(fields).map(([k, v]) => `<${k}>${v}</${k}>`).join('\n')}
+${Object.entries(fields).map(([k, v]) => `<${k}>${v}</${k}>`).join('\n')}${raw}
 </m:${method}Response>
 <ResponseCode>${code}</ResponseCode>
 </SOAP-ENV:Body>
@@ -18,6 +18,13 @@ ${Object.entries(fields).map(([k, v]) => `<${k}>${v}</${k}>`).join('\n')}
   res.writeHead(200, { 'content-type': 'text/xml', ...(cookie ? { 'set-cookie': [`${cookie}; Path=/; HttpOnly`] } : {}) });
   res.end(body);
 }
+
+const DEVICE = (f: Record<string, string>) => `<Device>${Object.entries(f).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}</Device>`;
+const V2_LIST = `<NewAttachDevice>
+${DEVICE({ IP: '192.168.1.20', Name: 'Living Room TV', NameUserSet: 'true', MAC: 'AA:BB:CC:00:00:01', ConnectionType: '5GHz', SSID: 'Home', Linkspeed: '866', SignalStrength: '71', DeviceTypeNameV2: 'TV', DeviceModel: 'Bravia' })}
+${DEVICE({ IP: '192.168.1.21', Name: '&lt;unknown&gt;', MAC: 'aa-bb-cc-00-00-02', ConnectionType: '2.4GHz', SSID: 'Home', Linkspeed: '72', SignalStrength: '33' })}
+${DEVICE({ IP: '192.168.1.5', Name: 'nas', MAC: 'AA:BB:CC:00:00:03', ConnectionType: 'wired', Linkspeed: '1000', SignalStrength: '100' })}
+</NewAttachDevice>`;
 
 describe('Netgear SOAP pieces', () => {
   it('builds an envelope with escaped parameters', () => {
@@ -31,6 +38,18 @@ describe('Netgear SOAP pieces', () => {
     const { code, fields } = parseSoap('<x><NewTodayUpload>12.5</NewTodayUpload><ResponseCode>000</ResponseCode></x>');
     expect(code).toBe('000');
     expect(fields.NewTodayUpload).toBe('12.5');
+  });
+
+  it('reads the attached-devices list in both firmware formats', () => {
+    const v2 = parseAttachedDevices(V2_LIST);
+    expect(v2).toHaveLength(3);
+    expect(v2[0]).toMatchObject({ mac: 'aa:bb:cc:00:00:01', name: 'Living Room TV', ip: '192.168.1.20', conn: '5GHz', ssid: 'Home', linkMbps: 866, signal: 71, type: 'TV', model: 'Bravia' });
+    expect(v2[1]).toMatchObject({ mac: 'aa:bb:cc:00:00:02', name: null, conn: '2.4GHz', signal: 33 });
+    expect(v2[2].conn).toBe('wired');
+    const v1 = parseAttachedDevices('<NewAttachDevice>2@1;192.168.1.20;Phone;AA:BB:CC:00:00:09;5G;433;60;Allow@2;192.168.1.5;nas;AA:BB:CC:00:00:03;wired;1000;100;Allow</NewAttachDevice>');
+    expect(v1.map((d) => [d.mac, d.name, d.conn, d.signal])).toEqual([['aa:bb:cc:00:00:09', 'Phone', '5GHz', 60], ['aa:bb:cc:00:00:03', 'nas', 'wired', 100]]);
+    expect(connOf('6G')).toBe('6GHz');
+    expect(connOf('')).toBe('wired');
   });
 
   it('converts MB counters, including "total/average" pairs', () => {
@@ -51,7 +70,7 @@ describe('netgear collector', () => {
   });
 
   /** A router that wants a login cookie, and whose counters grow by 1.25 MB down / 0.25 MB up per poll. */
-  async function router(opts: { password?: string; expireAfter?: number; systemInfo?: boolean; meterOff?: boolean } = {}) {
+  async function router(opts: { password?: string; expireAfter?: number; systemInfo?: boolean; meterOff?: boolean; devices?: 'v2' | 'v1' | 'none' } = {}) {
     let down = 1000;
     let up = 100;
     let polls = 0;
@@ -72,6 +91,10 @@ describe('netgear collector', () => {
         down += 1.25;
         up += 0.25;
         return reply(res, method, '000', { NewTodayDownload: down.toFixed(2), NewTodayUpload: up.toFixed(2), NewMonthDownload: '9000.5/300.1' });
+      }
+      if (method === 'GetAttachDevice2' && opts.devices === 'v2') return reply(res, method, '000', {}, undefined, V2_LIST);
+      if (method === 'GetAttachDevice' && opts.devices === 'v1') {
+        return reply(res, method, '000', { NewAttachDevice: '1@1;192.168.1.20;Phone;AA:BB:CC:00:00:09;5GHz;433;60;Allow' });
       }
       if (method === 'GetSystemInfo') {
         return opts.systemInfo ? reply(res, method, '000', { NewCPUUtilization: '7', NewMemoryUtilization: '41' }) : reply(res, method, '501');
@@ -120,6 +143,37 @@ describe('netgear collector', () => {
     srv = null;
     const s2 = await router({ meterOff: true });
     await expect(make(s2.url).c.poll(0)).rejects.toThrow(/Traffic Meter/);
+  });
+
+  it('reads the device list once a minute and fills the Wi-Fi counts', async () => {
+    const s = await router({ devices: 'v2' });
+    const { c, ctx } = make(s.url);
+    await c.poll(0);
+    await c.poll(10_000);
+    const reads = () => s.requests.filter((r) => String(r.headers.soapaction).endsWith('#GetAttachDevice2')).length;
+    expect(reads()).toBe(1);
+    expect(ctx.facts.clients.size).toBe(3);
+    expect(ctx.facts.clientsAt).toBe(0);
+    expect(ctx.facts.wifi).toMatchObject({ devices: 3, wired: 1, routerClients: 2 });
+    await c.poll(60_000);
+    expect(reads()).toBe(2);
+    expect(c.domains).toContain('wifi');
+  });
+
+  it('falls back to the older device list, and can be switched off', async () => {
+    const s = await router({ devices: 'v1' });
+    const { c, ctx } = make(s.url);
+    await c.poll(0);
+    expect(ctx.facts.clients.get('aa:bb:cc:00:00:09')).toMatchObject({ name: 'Phone', conn: '5GHz' });
+    await c.poll(60_000);
+    expect(s.requests.filter((r) => String(r.headers.soapaction).endsWith('#GetAttachDevice2'))).toHaveLength(1); // not retried
+    await srv!.close();
+    srv = null;
+    const s2 = await router({ devices: 'none' });
+    const off = make(s2.url, { clients: false });
+    await off.c.poll(0);
+    expect(s2.requests.some((r) => String(r.headers.soapaction).includes('GetAttachDevice'))).toBe(false);
+    expect(off.c.domains).toEqual(['ifaces']);
   });
 
   it('requires url, password and device', () => {

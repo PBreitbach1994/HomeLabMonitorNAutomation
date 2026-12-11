@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Header } from './components/Header.tsx';
 import { useHashRoute, useNow, useSnapshot } from './lib/data.ts';
+import { DevicesView } from './views/Devices.tsx';
 import { NetworkView } from './views/Network.tsx';
 import { Overview } from './views/Overview.tsx';
 
@@ -43,6 +44,8 @@ export function App() {
       />
       {route === 'network' ? (
         <NetworkView snap={snap} selected={selected} onSelect={setSelected} />
+      ) : route === 'devices' ? (
+        <DevicesView snap={snap} now={now} onSelect={select} />
       ) : (
         <Overview snap={snap} now={now} kiosk={kiosk} onSelect={select} />
       )}

@@ -183,6 +183,30 @@ export interface WifiState {
   updateAvailable: boolean;
 }
 
+/** A device on the home network, from the router's attached-devices list. */
+export interface ClientState {
+  mac: string;
+  name: string;
+  ip: string | null;
+  /** "Phones & tablets", "Computers", "TV & streaming", "Gaming", "Smart home", "Network", "Lab", "Other" — or your own. */
+  group: string;
+  conn: 'wired' | 'wifi';
+  /** Wi-Fi band as the router names it ("2.4GHz", "5GHz", "6GHz"). */
+  band: string | null;
+  ssid: string | null;
+  linkMbps: number | null;
+  /** 0–100, Wi-Fi only. */
+  signal: number | null;
+  type: string | null;
+  model: string | null;
+  /** The map node with the same IP, if any. */
+  node: string | null;
+  online: boolean;
+  lastSeen: number;
+  /** You gave it a name in the config. */
+  named: boolean;
+}
+
 export interface PlexSession {
   id: string;
   title: string;
@@ -242,6 +266,8 @@ export interface Snapshot {
   vpn: VpnState;
   tailscale: { up: boolean | null; peersOnline: number | null };
   wifi: WifiState;
+  /** Devices the router has seen this week; empty until a router collector reads its device list. */
+  clients: ClientState[];
   plex: { sessions: PlexSession[] };
   traffic: TrafficState;
   sources: SourceState[];
