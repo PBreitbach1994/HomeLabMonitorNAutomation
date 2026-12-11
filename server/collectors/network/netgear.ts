@@ -73,11 +73,14 @@ export function createNetgear(cfg: CollectorConfig, ctx: CollectorContext): Coll
   async function call(service: string, method: string, params: Record<string, string> = {}) {
     const res = await request(endpoint, {
       method: 'POST',
+      // Header names in their usual capitalisation: the router's web server matches "Cookie" literally
+      // and ignores a lower-case "cookie" (the session then looks signed out, ResponseCode 401).
       headers: {
         SOAPAction: `${PREFIX}${service}:1#${method}`,
         'content-type': 'multipart/form-data', // what Netgear's own clients send; some firmware insists
-        'cache-control': 'no-cache',
-        ...(cookie ? { cookie } : {}),
+        'Cache-Control': 'no-cache',
+        'User-Agent': 'SOAP Toolkit 3.0',
+        ...(cookie ? { Cookie: cookie } : {}),
       },
       body: soapEnvelope(service, method, params),
       insecure,
