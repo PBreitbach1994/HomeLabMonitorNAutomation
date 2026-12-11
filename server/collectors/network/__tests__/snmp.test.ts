@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { counter64, createSnmp, parseIfMib, snmpTarget, type Varbind } from '../snmp.ts';
+import { counter64, createSnmp, parseHostScalars, parseIfMib, snmpTarget, type Varbind } from '../snmp.ts';
 import { cfg, fixtureJson, testContext } from './helpers.ts';
 
 const varbinds = fixtureJson<Varbind[]>('snmp-crs304-ifmib.json');
@@ -59,6 +59,18 @@ describe('parseIfMib', () => {
   });
 });
 
+describe('parseHostScalars', () => {
+  it('turns UCD-SNMP-MIB values into host load, leaving buffers and cache out of "used"', () => {
+    expect(parseHostScalars({ ssCpuIdle: 97, memTotalReal: 512_568, memAvailReal: 13_228, memBuffer: 35_612, memCached: 186_684, hrSystemUptime: 241_321_432, sysUpTime: 20_994_658, synoTemperature: 40 }))
+      .toEqual({ cpuPct: 3, memPct: 54.1, tempC: 40, uptimeS: 2_413_214 });
+  });
+
+  it('falls back to the agent uptime and copes with missing pieces', () => {
+    expect(parseHostScalars({ memTotalReal: 8_000_000, memAvailReal: 2_000_000, sysUpTime: 500 })).toEqual({ cpuPct: null, memPct: 75, tempC: null, uptimeS: 5 });
+    expect(parseHostScalars({ sysUpTime: 500 })).toBeNull(); // a switch: no CPU or memory
+  });
+});
+
 describe('snmp config', () => {
   it('infers v3 authPriv from the keys and maps protocols', () => {
     const t = snmpTarget(cfg('snmp', { host: '192.168.7.250', version: 3, user: 'mon', authProtocol: 'SHA', authKey: 'authpass1', privProtocol: 'AES', privKey: 'privpass1' }));
@@ -77,6 +89,7 @@ describe('snmp config', () => {
     expect(() => snmpTarget(cfg('snmp', { host: 'sw', version: 3, user: 'u', privKey: 'p' }))).toThrow(/needs "authKey"/);
     expect(() => snmpTarget(cfg('snmp', { host: 'sw', version: 3, user: 'u', authKey: 'k', authProtocol: 'sha3' }))).toThrow(/authProtocol/);
     expect(() => snmpTarget(cfg('snmp', { host: 'sw', version: 4 }))).toThrow(/version/);
+    expect(() => createSnmp(cfg('snmp', { host: 'sw', ifaces: false, hostMetrics: false }), testContext())).toThrow(/nothing to collect/);
   });
 
   it('builds a collector keyed by device', () => {

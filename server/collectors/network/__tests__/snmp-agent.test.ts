@@ -58,6 +58,18 @@ beforeAll(() => {
     mib.addTableRow('ifEntry', [i, oper]);
     mib.addTableRow('ifXEntry', [i, name, u64(inO), u64(outO), mbps]);
   }
+  // net-snmp's UCD-SNMP-MIB host scalars, as a Linux/Synology/TrueNAS agent serves them.
+  const scalars: [string, string, number, number][] = [
+    ['ssCpuIdle', '1.3.6.1.4.1.2021.11.11', snmp.ObjectType.Integer, 88],
+    ['memTotalReal', '1.3.6.1.4.1.2021.4.5', snmp.ObjectType.Integer, 4_000_000],
+    ['memAvailReal', '1.3.6.1.4.1.2021.4.6', snmp.ObjectType.Integer, 1_000_000],
+    ['memCached', '1.3.6.1.4.1.2021.4.15', snmp.ObjectType.Integer, 1_000_000],
+    ['hrSystemUptime', '1.3.6.1.2.1.25.1.1', snmp.ObjectType.TimeTicks, 8_640_000],
+  ];
+  for (const [name, oid, scalarType, value] of scalars) {
+    mib.registerProvider({ name, type: snmp.MibProviderType.Scalar, oid, scalarType, maxAccess: RO });
+    mib.setScalarValue(name, value);
+  }
 });
 
 afterAll(() => agent?.close());
@@ -75,6 +87,19 @@ describe('snmp collector against a live agent', () => {
     expect(ctx.facts.ifaces.get('crs304/ether1')).toMatchObject({ inOctets: 812_345_678_901, outOctets: 98_765_432_109, speedBps: 10e9, up: true });
     expect(ctx.facts.ifaces.get('crs304/ether2')!.inOctets).toBe(2 ** 63);
     expect(ctx.facts.ifaces.get('crs304/ether5')).toMatchObject({ up: false, speedBps: 0 });
+  });
+
+  it('reads host CPU, memory and uptime, and can skip the port walk', async () => {
+    const ctx = testContext();
+    const c = createSnmp(cfg('snmp', { host: '127.0.0.1', port, community: 'public', device: 'nas-1', ifaces: false }), ctx);
+    try {
+      await c.poll(1_000_000);
+    } finally {
+      c.stop?.();
+    }
+    expect(c.domains).toEqual(['hosts']);
+    expect(ctx.facts.ifaces.size).toBe(0);
+    expect(ctx.facts.hosts.get('nas-1')).toMatchObject({ cpuPct: 12, memPct: 50, tempC: null, uptimeS: 86_400 });
   });
 
   it('walks over SNMPv3 authPriv (SHA/AES), reuses the session, and yields rates', async () => {

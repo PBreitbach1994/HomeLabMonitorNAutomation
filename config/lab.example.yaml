@@ -32,6 +32,10 @@ netbox:
       authKey: ${SNMP_AUTH_KEY}
       privProtocol: aes # des | aes | aes256b | aes256r
       privKey: ${SNMP_PRIV_KEY}
+      # Agents with net-snmp's UCD-SNMP-MIB (Linux, Synology, TrueNAS) also report CPU, memory,
+      # uptime and (Synology) temperature on the Hosts panel. For a NAS whose port the switch
+      # already measures, `ifaces: false` skips the port walk.
+      # ifaces: false
     glances: { port: 61208 } # devices tagged "glances"
     ping: { internet: 1.1.1.1 } # plus the router's primary IP
     # Set any of these to `false` to stop creating them.
@@ -47,6 +51,12 @@ netbox:
 collectors:
   - id: sim
     kind: simulator # only fills in what real collectors don't cover (mixed/demo)
+
+  # Health checks for every service tile with a health URL (NetBox custom field dashboard_health_url):
+  # http(s)://... is up below HTTP 500; tcp://host:port is up when the port accepts a connection.
+  - id: health
+    kind: health
+    interval: 30
 
   # Docker container state for service tiles. One per container host; prefer a socket proxy.
   - id: docker-srv-01

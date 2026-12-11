@@ -1,11 +1,14 @@
-// SNMP IF-MIB collector: per-port octet counters, speed and oper status → facts.ifaces.
-// Keys are "<device>/<ifName>" (e.g. "sw-core/ether1"), matching NetBox device + interface names.
+// SNMP collector: per-port octet counters, speed and oper status (IF-MIB) → facts.ifaces, and, where
+// the agent has them (net-snmp's UCD-SNMP-MIB: Linux, Synology, TrueNAS…), CPU / memory / uptime /
+// temperature → facts.hosts. Iface keys are "<device>/<ifName>" (e.g. "sw-core/ether1"), matching
+// NetBox device + interface names; the host is "<device>". `ifaces: false` skips the port walk
+// (e.g. a NAS whose port is already measured at the switch).
 
 import { createRequire } from 'node:module';
 import type { CollectorConfig } from '../../config.ts';
-import type { IfaceSample } from '../../facts.ts';
+import type { HostFact, IfaceSample } from '../../facts.ts';
 import type { Collector, CollectorContext } from '../types.ts';
-import { TIMEOUT_MS, errMsg, intervalMs, onceLogger, optList, optNum, optStr, reqStr } from './util.ts';
+import { TIMEOUT_MS, errMsg, intervalMs, onceLogger, optBool, optList, optNum, optStr, reqStr } from './util.ts';
 
 export const IF_MIB = {
   ifOperStatus: '1.3.6.1.2.1.2.2.1.8',
@@ -16,6 +19,39 @@ export const IF_MIB = {
   ifHCOutOctets: '1.3.6.1.2.1.31.1.1.1.10',
   ifHighSpeed: '1.3.6.1.2.1.31.1.1.1.15', // Mbps
 } as const;
+
+/** Scalars for host load: UCD-SNMP-MIB (net-snmp), HOST-RESOURCES-MIB uptime, Synology's temperature. */
+export const HOST_OIDS = {
+  ssCpuIdle: '1.3.6.1.4.1.2021.11.11.0', // % idle
+  memTotalReal: '1.3.6.1.4.1.2021.4.5.0', // KiB
+  memAvailReal: '1.3.6.1.4.1.2021.4.6.0', // KiB free
+  memBuffer: '1.3.6.1.4.1.2021.4.14.0',
+  memCached: '1.3.6.1.4.1.2021.4.15.0',
+  hrSystemUptime: '1.3.6.1.2.1.25.1.1.0', // centiseconds since boot (sysUpTime is only the agent's)
+  sysUpTime: '1.3.6.1.2.1.1.3.0',
+  synoTemperature: '1.3.6.1.4.1.6574.1.2.0', // °C, Synology only
+} as const;
+
+/**
+ * Host load from HOST_OIDS values (null where the agent lacks them). Memory "used" leaves out
+ * buffers and page cache, like `free`. Returns null when the agent has neither CPU nor memory.
+ */
+export function parseHostScalars(v: Partial<Record<keyof typeof HOST_OIDS, unknown>>): Omit<HostFact, 'at'> | null {
+  const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+  const idle = n(v.ssCpuIdle);
+  const total = n(v.memTotalReal);
+  const avail = n(v.memAvailReal);
+  const cpuPct = idle == null ? null : Math.max(0, Math.min(100, 100 - idle));
+  let memPct: number | null = null;
+  if (total && avail != null) {
+    const used = total - avail - (n(v.memBuffer) ?? 0) - (n(v.memCached) ?? 0);
+    memPct = Math.round(Math.max(0, Math.min(1, used / total)) * 1000) / 10;
+  }
+  if (cpuPct == null && memPct == null) return null;
+  const ticks = n(v.hrSystemUptime) ?? n(v.sysUpTime);
+  const temp = n(v.synoTemperature);
+  return { cpuPct, memPct, tempC: temp != null && temp > 0 ? temp : null, uptimeS: ticks == null ? null : Math.round(ticks / 100) };
+}
 
 type Column = keyof typeof IF_MIB;
 const COLUMNS = Object.entries(IF_MIB) as [Column, string][];
@@ -116,6 +152,7 @@ interface NetSnmp {
   PrivProtocols: Record<string, number>;
   createSession(target: string, community: string, options: object): SnmpSession;
   createV3Session(target: string, user: object, options: object): SnmpSession;
+  isVarbindError(vb: Varbind): boolean;
 }
 
 interface SnmpSession {
@@ -125,6 +162,7 @@ interface SnmpSession {
     feed: (varbinds: Varbind[]) => boolean | void,
     done: (error: Error | null) => void,
   ): void;
+  get(oids: string[], done: (error: Error | null, varbinds: Varbind[]) => void): void;
   on(event: 'error' | 'close', cb: (err?: Error) => void): void;
   close(): void;
 }
@@ -209,6 +247,21 @@ function openSession(t: SnmpTarget, onError: (err: Error) => void): SnmpSession 
   return session;
 }
 
+function getScalars(session: SnmpSession): Promise<Partial<Record<keyof typeof HOST_OIDS, unknown>>> {
+  const keys = Object.keys(HOST_OIDS) as (keyof typeof HOST_OIDS)[];
+  return new Promise((resolve, reject) => {
+    session.get(keys.map((k) => HOST_OIDS[k]), (err, vbs) => {
+      if (err) return reject(err);
+      const out: Partial<Record<keyof typeof HOST_OIDS, unknown>> = {};
+      keys.forEach((k, i) => {
+        const vb = vbs[i];
+        if (vb && !(vb.type != null && VARBIND_ERRORS.has(vb.type))) out[k] = typeof vb.value === 'string' ? Number(vb.value) : vb.value;
+      });
+      resolve(out);
+    });
+  });
+}
+
 function walk(session: SnmpSession, oid: string): Promise<Varbind[]> {
   return new Promise((resolve, reject) => {
     const out: Varbind[] = [];
@@ -221,6 +274,11 @@ export function createSnmp(cfg: CollectorConfig, ctx: CollectorContext): Collect
   const device = optStr(cfg, 'device') ?? cfg.id;
   const ports = optList(cfg, 'ports');
   const timeoutMs = optNum(cfg, 'timeoutMs') ?? TIMEOUT_MS;
+  const wantIfaces = optBool(cfg, 'ifaces') ?? true;
+  const hostOpt = optBool(cfg, 'hostMetrics');
+  const wantHost = hostOpt ?? true;
+  if (!wantIfaces && !wantHost) throw new Error('snmp: "ifaces" and "hostMetrics" are both off; nothing to collect');
+  let hostless = false; // agent has no UCD-SNMP-MIB (most switches): stop asking
   const columns: string[] = target.version === '1'
     ? [IF_MIB.ifName, IF_MIB.ifInOctets, IF_MIB.ifOutOctets, IF_MIB.ifHighSpeed, IF_MIB.ifOperStatus]
     : [IF_MIB.ifName, IF_MIB.ifHCInOctets, IF_MIB.ifHCOutOctets, IF_MIB.ifHighSpeed, IF_MIB.ifOperStatus];
@@ -240,7 +298,9 @@ export function createSnmp(cfg: CollectorConfig, ctx: CollectorContext): Collect
     id: cfg.id,
     kind: 'snmp',
     intervalMs: intervalMs(cfg, 5),
-    domains: ['ifaces'],
+    // Host metrics are opportunistic by default (most switches have none), so only claim the hosts
+    // domain — which stops the simulator inventing host load — when they were asked for.
+    domains: [...(wantIfaces ? ['ifaces' as const] : []), ...(hostOpt === true || !wantIfaces ? ['hosts' as const] : [])],
     async poll(now) {
       // Keep one session across polls (SNMPv3 engine discovery happens once); rebuild it after any failure.
       const s = (session ??= openSession(target, (err) => {
@@ -253,12 +313,32 @@ export function createSnmp(cfg: CollectorConfig, ctx: CollectorContext): Collect
           timer = setTimeout(() => reject(new Error(`walk timed out after ${timeoutMs}ms`)), timeoutMs);
         });
         const varbinds: Varbind[] = [];
+        let scalars: Partial<Record<keyof typeof HOST_OIDS, unknown>> | null = null;
         await Promise.race([
           (async () => {
-            for (const oid of columns) varbinds.push(...(await walk(s, oid)));
+            if (wantHost && !hostless) {
+              scalars = await getScalars(s).catch((err: unknown) => {
+                // SNMPv1 fails the whole GET when one OID is missing; with ports to report, carry on.
+                if (!wantIfaces || /timed? ?out/i.test(errMsg(err))) throw err;
+                hostless = true;
+                once('info', `collector "${cfg.id}": no host metrics from ${target.host} (${errMsg(err)}); reporting ports only`);
+                return null;
+              });
+            }
+            if (wantIfaces) for (const oid of columns) varbinds.push(...(await walk(s, oid)));
           })(),
           deadline,
         ]);
+        if (scalars) {
+          const host = parseHostScalars(scalars);
+          if (host) ctx.facts.hosts.set(device, { ...host, at: now });
+          else if (!wantIfaces) throw new Error(`no CPU/memory (UCD-SNMP-MIB) on ${target.host}; nothing to report`);
+          else {
+            hostless = true;
+            once('info', `collector "${cfg.id}": ${target.host} has no UCD-SNMP-MIB; reporting ports only`);
+          }
+        }
+        if (!wantIfaces) return;
         const found = parseIfMib(varbinds, ports);
         if (!found.length) {
           throw new Error(
