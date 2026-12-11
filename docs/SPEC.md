@@ -81,8 +81,9 @@ Beams carry particles proportional to throughput. Under each host: its container
 
 ```
  ┌──────────────── collectors (one per source, own interval) ────────────────┐
- │ snmp · unifi · nsdp · proxmox · ping · docker · glances · sabnzbd · qbit    │
- │ slskd · sonarr/radarr/lidarr · seerr · plex · gluetun · tailscale · simulator │
+ │ snmp · unifi · nsdp · netgear · proxmox · health · ping · docker          │
+ │ glances · sabnzbd · qbittorrent · slskd · *arr · seerr · plex             │
+ │ gluetun · tailscale · simulator                                           │
  └──────────────┬─────────────────────────────────────────────────────────────┘
                 │  normalized FACTS (counters, queues, history, health…)
                 ▼
@@ -134,6 +135,7 @@ Mount `/var/run/docker.sock` read-only per host, or point the Docker collector a
 | Switches (any SNMP) | SNMP IF-MIB `ifHCInOctets/ifHCOutOctets/ifHighSpeed/ifOperStatus` | per-port counters → link rates | SNMPv3 read-only user | 5s | ✓ |
 | Hosts with net-snmp (Linux, Synology, TrueNAS) | SNMP UCD-SNMP-MIB `ssCpuIdle`, `memTotalReal/memAvailReal/memBuffer/memCached`, `hrSystemUptime`, Synology temperature | host CPU/mem/uptime/temp | same SNMP credentials | 5s | ✓ |
 | Service health | `GET <dashboard_health_url>` (up below 500) or a TCP connect for `tcp://host:port` | service tile up/down | — | 30s | ✓ |
+| Netgear routers | SOAP `DeviceConfig:1#GetTrafficMeterStatistics` (today's MB up/down), `DeviceInfo:1#GetSystemInfo` | WAN rates, router CPU/mem | admin login (no read-only account) | 10s | ✓ |
 | Netgear Plus switches | NSDP broadcast read (UDP 63322 → 63321), TLVs `0x1000` port stats, `0x0c00` link speed | per-port rx/tx bytes, speed, up | none on most firmware | 10s | ✓ |
 | UniFi switches | Network app `GET /proxy/network/api/s/default/stat/device` | `port_table[]` rx/tx bytes, speed, up | local admin (read-only) | 10s | ✓ |
 | Ping | ICMP to `1.1.1.1` + gateway | RTT, jitter, loss | — | 5s | 1 |

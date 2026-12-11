@@ -91,6 +91,18 @@ collectors:
     # nodes: { pve-1: rack-server-1 } # Proxmox node name -> NetBox device name, if they differ
     interval: 10
 
+  # Netgear routers (Nighthawk/Orbi): internet traffic from the router's Traffic Meter over its SOAP API,
+  # written as <device>/<wan>, plus CPU/memory where the firmware reports them. Needs the admin login
+  # and the Traffic Meter switched on. The SOAP port is in http://<router>/currentsetting.htm.
+  - id: router
+    kind: netgear
+    enabled: false
+    url: https://192.168.1.1 # SOAP_HTTPs_Port 443; older firmware: http://<router>:5000
+    password: ${ROUTER_PASS} # username defaults to admin
+    device: gw-01 # NetBox device name of the router
+    # mirror: [isp-box/wan0] # also measure an ISP box in front that serves only this router
+    interval: 10
+
   # Netgear Plus / smart-managed switches without SNMP (GS105E, GS108E, GS108PE…): per-port counters
   # over NSDP, keyed <device>/<port number>. Needs no password, but the dashboard must be on the
   # switch's LAN with host networking (NSDP replies are broadcasts) - see docker-compose.yml.
