@@ -41,10 +41,13 @@ export function parseSoap(xml: string): { code: string | null; fields: Record<st
   return { code: fields.ResponseCode ?? null, fields };
 }
 
-/** "12.34" → bytes; week/month fields look like "123.45/17.6" (total/average): take the total. */
+/**
+ * "12.34" → bytes. Newer firmware groups thousands ("2,263"); week/month fields look like
+ * "3,356/559.47" (total/average): take the total.
+ */
 export function mbToBytes(v: string | undefined): number | null {
   if (v == null || v === '') return null;
-  const n = Number(v.split('/')[0]);
+  const n = Number(v.split('/')[0].replace(/,/g, '').trim());
   return Number.isFinite(n) && n >= 0 ? Math.round(n * MB) : null;
 }
 

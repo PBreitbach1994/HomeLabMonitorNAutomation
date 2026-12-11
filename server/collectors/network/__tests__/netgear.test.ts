@@ -36,6 +36,8 @@ describe('Netgear SOAP pieces', () => {
   it('converts MB counters, including "total/average" pairs', () => {
     expect(mbToBytes('1.5')).toBe(1.5 * MB);
     expect(mbToBytes('300.25/42.9')).toBe(Math.round(300.25 * MB));
+    expect(mbToBytes('2,263')).toBe(2263 * MB); // BE-series firmware groups thousands
+    expect(mbToBytes('3,356/559.47')).toBe(3356 * MB);
     expect(mbToBytes('')).toBeNull();
     expect(mbToBytes('n/a')).toBeNull();
   });
