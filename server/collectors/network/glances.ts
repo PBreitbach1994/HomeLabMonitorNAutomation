@@ -1,11 +1,13 @@
-// Glances REST collector: host CPU / memory / temperature / uptime → facts.hosts.
+// Glances REST collector: host CPU / memory / temperature / uptime → facts.hosts, and optionally
+// network-card traffic → facts.ifaces (`nics`: Glances interface name → NetBox interface name), so a
+// workstation or server no switch reports on still gets its cable measured.
 // Glances must run in web-server mode (`glances -w`, or the nicolargo/glances image with
 // GLANCES_OPT=-w); the REST API lives under /api/<version>/<plugin>.
 
 import type { CollectorConfig } from '../../config.ts';
-import type { HostFact } from '../../facts.ts';
+import type { HostFact, IfaceSample } from '../../facts.ts';
 import type { Collector, CollectorContext } from '../types.ts';
-import { HttpError, basicAuth, errMsg, getJson, intervalMs, onceLogger, optNum, optStr, reqStr, stripSlash } from './util.ts';
+import { HttpError, basicAuth, errMsg, getJson, intervalMs, onceLogger, optMap, optNum, optStr, reqStr, stripSlash } from './util.ts';
 
 export interface GlancesRaw {
   cpu: unknown;
@@ -60,6 +62,31 @@ export function parseGlances(raw: GlancesRaw): Omit<HostFact, 'at'> {
   };
 }
 
+function num(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Glances `network` plugin → cumulative byte counters per interface name. The field names moved
+ * between versions: `bytes_recv_cumul` (5.x), `bytes_recv_gauge` (4.x), `cumulative_rx` (3.x).
+ * 5.x wraps the list as `{ data: [...] }`.
+ */
+export function parseNetwork(raw: unknown): Map<string, IfaceSample> {
+  const list = Array.isArray(raw) ? raw : Array.isArray((raw as { data?: unknown } | null)?.data) ? (raw as { data: unknown[] }).data : [];
+  const out = new Map<string, IfaceSample>();
+  for (const r of list as Record<string, unknown>[]) {
+    const name = typeof r?.interface_name === 'string' ? r.interface_name : null;
+    const inOctets = num(r.bytes_recv_cumul) ?? num(r.bytes_recv_gauge) ?? num(r.cumulative_rx);
+    const outOctets = num(r.bytes_sent_cumul) ?? num(r.bytes_sent_gauge) ?? num(r.cumulative_tx);
+    if (!name || inOctets == null || outOctets == null) continue;
+    const bytesPerSec = num(r.bytes_speed_rate_per_sec);
+    const speedBps = bytesPerSec ? bytesPerSec * 8 : num(r.speed) || undefined;
+    out.set(name, { inOctets, outOctets, ...(speedBps ? { speedBps } : {}), ...(typeof r.is_up === 'boolean' ? { up: r.is_up } : {}) });
+  }
+  return out;
+}
+
 export function createGlances(cfg: CollectorConfig, ctx: CollectorContext): Collector {
   const host = reqStr(cfg, 'host', 'topology node id the metrics belong to');
   const url = stripSlash(reqStr(cfg, 'url', 'e.g. http://switchyard:61208'));
@@ -68,6 +95,8 @@ export function createGlances(cfg: CollectorConfig, ctx: CollectorContext): Coll
   const password = optStr(cfg, 'password');
   const headers: Record<string, string> = username ? { authorization: basicAuth(username, password ?? '') } : {};
   const base = `${url}/api/${apiVersion}`;
+  const nics = optMap(cfg, 'nics') ?? {};
+  const nicNames = Object.keys(nics);
   const once = onceLogger(ctx.log);
 
   /** sensors/uptime are optional (plugin disabled, no sensors in a VM); cpu/mem are not. */
@@ -85,7 +114,7 @@ export function createGlances(cfg: CollectorConfig, ctx: CollectorContext): Coll
     id: cfg.id,
     kind: 'glances',
     intervalMs: intervalMs(cfg, 10),
-    domains: ['hosts'],
+    domains: nicNames.length ? ['hosts', 'ifaces'] : ['hosts'],
     async poll(now) {
       const [cpu, mem, sensors, uptime] = await Promise.all([
         getJson(`${base}/cpu`, { headers }).catch((err: unknown) => {
@@ -99,6 +128,18 @@ export function createGlances(cfg: CollectorConfig, ctx: CollectorContext): Coll
         optional('uptime'),
       ]);
       ctx.facts.hosts.set(host, { ...parseGlances({ cpu, mem, sensors, uptime }), at: now });
+      if (nicNames.length) {
+        const seen = parseNetwork(await getJson(`${base}/network`, { headers }));
+        const missing = nicNames.filter((n) => !seen.has(n));
+        if (missing.length === nicNames.length) {
+          throw new Error(`none of nics [${nicNames.join(', ')}] in Glances' network list (it has: ${[...seen.keys()].join(', ') || 'none'})`);
+        }
+        if (missing.length) once('warn', `collector "${cfg.id}": nics ${missing.join(', ')} not reported by Glances`);
+        for (const [name, iface] of Object.entries(nics)) {
+          const s = seen.get(name);
+          if (s) ctx.facts.setIface(`${host}/${iface}`, s, now);
+        }
+      }
     },
   };
 }

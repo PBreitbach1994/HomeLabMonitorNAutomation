@@ -91,6 +91,17 @@ collectors:
     # nodes: { pve-1: rack-server-1 } # Proxmox node name -> NetBox device name, if they differ
     interval: 10
 
+  # A machine no switch reports on (e.g. a desktop plugged straight into the router): Glances on it
+  # gives CPU/memory and, with `nics`, the traffic on its cable. Keys are Glances' interface names
+  # (GET /api/<v>/network), values the NetBox interface names.
+  - id: glances-desk
+    kind: glances
+    enabled: false
+    host: desk-01
+    url: http://192.168.1.60:61208
+    apiVersion: 5
+    nics: { 'Ethernet': eth0 }
+
   # Netgear routers (Nighthawk/Orbi): internet traffic from the router's Traffic Meter over its SOAP API,
   # written as <device>/<wan>, plus CPU/memory where the firmware reports them. Needs the admin login
   # and the Traffic Meter switched on. The SOAP port is in http://<router>/currentsetting.htm.

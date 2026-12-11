@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createGlances, parseGlances, parseUptime, pickTemperature } from '../glances.ts';
+import { createGlances, parseGlances, parseUptime, pickTemperature, parseNetwork } from '../glances.ts';
 import { cfg, fixture, fixtureJson, json, serve, testContext, type TestServer } from './helpers.ts';
 
 const raw = {
@@ -70,6 +70,38 @@ describe('glances collector', () => {
     await createGlances(cfg('glances', { host: 'h', url: srv.url, apiVersion: 3, username: 'glances', password: 'pw' }), ctx).poll(1);
     expect(ctx.facts.hosts.get('h')).toMatchObject({ cpuPct: 3, memPct: 9 });
     expect(srv.requests.at(-1)!.headers.authorization).toBe(`Basic ${Buffer.from('glances:pw').toString('base64')}`);
+  });
+
+  it('reports network-card traffic for the nics it is given (5.x, 4.x and 3.x field names)', async () => {
+    let rx = 1_000_000;
+    srv = await serve((req, res) => {
+      if (req.url === '/api/5/network') {
+        rx += 1_250_000; // 1 Mb/s over a 10 s poll
+        return json(res, 200, { data: [
+          { interface_name: 'Wired 1', bytes_recv_cumul: rx, bytes_sent_cumul: 500, bytes_speed_rate_per_sec: 312_500_000, is_up: true },
+          { interface_name: 'vpn0', bytes_recv_cumul: 9, bytes_sent_cumul: 9, is_up: false },
+        ] });
+      }
+      json(res, 200, req.url?.endsWith('cpu') ? { total: 3 } : { percent: 9 });
+    });
+    const ctx = testContext();
+    const c = createGlances(cfg('glances', { host: 'desk', url: srv.url, apiVersion: 5, nics: { 'Wired 1': 'eth0' } }), ctx);
+    expect(c.domains).toEqual(['hosts', 'ifaces']);
+    await c.poll(0);
+    await c.poll(10_000);
+    const f = ctx.facts.ifaces.get('desk/eth0')!;
+    expect(f.inBps).toBeCloseTo(1_000_000, -3);
+    expect(f).toMatchObject({ speedBps: 2_500_000_000, up: true });
+    expect(ctx.facts.ifaces.has('desk/vpn0')).toBe(false);
+    await expect(createGlances(cfg('glances', { host: 'desk', url: srv.url, apiVersion: 5, nics: { eth9: 'eth0' } }), testContext()).poll(1))
+      .rejects.toThrow(/none of nics \[eth9\].*it has: Wired 1, vpn0/);
+  });
+
+  it('parses 4.x and 3.x network counters', () => {
+    expect(parseNetwork([{ interface_name: 'eth0', bytes_recv_gauge: 10, bytes_sent_gauge: 20, speed: 1e9 }]).get('eth0'))
+      .toEqual({ inOctets: 10, outOctets: 20, speedBps: 1e9 });
+    expect(parseNetwork([{ interface_name: 'eth0', cumulative_rx: 1, cumulative_tx: 2 }]).get('eth0')).toEqual({ inOctets: 1, outOctets: 2 });
+    expect(parseNetwork({ nope: 1 }).size).toBe(0);
   });
 
   it('requires host and url', () => {
