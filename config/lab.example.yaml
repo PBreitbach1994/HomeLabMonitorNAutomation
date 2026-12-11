@@ -69,6 +69,18 @@ collectors:
       "00:00:00:00:00:00": sw-rack
     interval: 10
 
+  # Proxmox VE: node CPU/memory/uptime (Hosts) and each VM/LXC's run state (service tiles find
+  # their guest with dashboard_container: "<vmid>"). Read-only token: role PVEAuditor on /.
+  - id: proxmox
+    kind: proxmox
+    enabled: false
+    urls: [https://pve-1:8006, https://pve-2:8006] # tried in order; any cluster node will do
+    tokenId: ${PVE_TOKEN_ID} # e.g. monitor@pve!dashboard
+    tokenSecret: ${PVE_TOKEN_SECRET}
+    insecure: true # Proxmox's self-signed certificate
+    # nodes: { pve-1: rack-server-1 } # Proxmox node name -> NetBox device name, if they differ
+    interval: 10
+
   # Netgear Plus / smart-managed switches without SNMP (GS105E, GS108E, GS108PE…): per-port counters
   # over NSDP, keyed <device>/<port number>. Needs no password, but the dashboard must be on the
   # switch's LAN with host networking (NSDP replies are broadcasts) - see docker-compose.yml.
