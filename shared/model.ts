@@ -93,6 +93,9 @@ export interface ServiceState {
   app?: string;
   note?: string;
   url?: string;
+  /** Guest network traffic (Proxmox VMs/containers), from the guest's side: received / sent. */
+  downBps?: number | null;
+  upBps?: number | null;
 }
 
 export interface DiskState {

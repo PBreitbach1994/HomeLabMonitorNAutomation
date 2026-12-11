@@ -140,7 +140,7 @@ Mount `/var/run/docker.sock` read-only per host, or point the Docker collector a
 | UniFi switches | Network app `GET /proxy/network/api/s/default/stat/device` | `port_table[]` rx/tx bytes, speed, up | local admin (read-only) | 10s | ✓ |
 | Ping | ICMP to `1.1.1.1` + gateway | RTT, jitter, loss | — | 5s | 1 |
 | Docker | Engine API `GET /containers/json?all=1` (socket or socket-proxy) | container state/health per service | socket access | 15s | 1 |
-| Proxmox VE | `GET /api2/json/cluster/resources` | node CPU/mem/uptime, VM/LXC run state | API token (PVEAuditor) | 10s | ✓ |
+| Proxmox VE | `GET /api2/json/cluster/resources` | node CPU/mem/uptime, VM/LXC run state and traffic (on service tiles) | API token (PVEAuditor) | 10s | ✓ |
 | Glances | `GET /api/4/{cpu,mem,sensors,uptime}`, `/network` when `nics` is set | host CPU/mem/temp/uptime, NIC traffic | — | 10s | 1 |
 | NAS / storage | depends on the NAS (SNMP, its API, or a host agent) | volumes, disks, health | — | 60s | 2 |
 | SABnzbd | `api?mode=queue|history&output=json` | queue, speed, history (failed/completed) | API key | 5s | 1 |

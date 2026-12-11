@@ -231,6 +231,8 @@ a { color: inherit; }
 }
 .svc .n { display: flex; align-items: center; gap: 8px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .svc .tag { align-self: flex-start; font-size: 9.5px; letter-spacing: 0.1em; color: var(--text-2); border: 1px solid var(--border-strong); border-radius: 5px; padding: 1px 5px; }
+.svc .net { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; color: var(--text-2); white-space: nowrap; }
+.svc .net span { margin-left: 6px; }
 .svc.bad { border-color: rgba(208, 59, 59, 0.5); background: rgba(208, 59, 59, 0.08); }
 .svc.warn { border-color: rgba(250, 178, 25, 0.4); }
 .svc.off { opacity: 0.62; }

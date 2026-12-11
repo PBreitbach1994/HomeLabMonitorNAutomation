@@ -150,6 +150,11 @@ export function Services({ snap }: { snap: Snapshot }) {
                 {s.label}
               </span>
               {s.note && <span className="tag">{s.note}</span>}
+              {s.downBps != null && (
+                <span className="net" title="Guest network traffic: received / sent">
+                  ↓ {fmtBps(s.downBps)} <span>↑ {fmtBps(s.upBps ?? null)}</span>
+                </span>
+              )}
             </div>
           );
         })}

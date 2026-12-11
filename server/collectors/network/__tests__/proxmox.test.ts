@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createProxmox, parseClusterResources, proxmoxUrls } from '../proxmox.ts';
+import { createProxmox, guestIfaceKey, parseClusterResources, proxmoxUrls } from '../proxmox.ts';
 import { cfg, json, serve, testContext, type TestServer } from './helpers.ts';
 
 const resources = {
@@ -18,6 +18,7 @@ describe('parseClusterResources', () => {
     const r = parseClusterResources(resources, { 'pve-1': 'rack-1' });
     expect(r.hosts).toEqual([{ node: 'rack-1', fact: { cpuPct: 7.3, memPct: 25, tempC: null, uptimeS: 86_400 } }]);
     expect(r.offline).toEqual(['pve-2']);
+    expect(r.traffic).toEqual([{ name: '101', inOctets: 1, outOctets: 2 }]); // stopped guests have none
     expect(r.guests).toEqual([
       { name: '101', host: 'rack-1', state: 'running', health: null },
       { name: '102', host: 'pve-2', state: 'exited', health: null },
@@ -54,6 +55,23 @@ describe('proxmox collector', () => {
     expect(ctx.facts.hosts.get('pve-1')).toMatchObject({ cpuPct: 7.3, memPct: 25, at: 5000 });
     expect(ctx.facts.container('101')).toMatchObject({ state: 'running', host: 'pve-1' });
     expect(ctx.facts.container('9000')).toBeUndefined();
+  });
+
+  it('turns guest byte counters into rates under guest:<vmid>', async () => {
+    let n = 0;
+    const s = await serve((_req, res) => {
+      n++;
+      const data = resources.data.map((r) => (r.vmid === 101 ? { ...r, netin: n * 1_250_000, netout: n * 125_000 } : r));
+      json(res, 200, { data });
+    });
+    servers.push(s);
+    const { c, ctx } = make({ url: s.url });
+    await c.poll(0);
+    await c.poll(10_000);
+    const g = ctx.facts.ifaces.get(guestIfaceKey('101'))!;
+    expect(g.inBps).toBeCloseTo(1_000_000, -3);
+    expect(g.outBps).toBeCloseTo(100_000, -2);
+    expect(ctx.facts.ifaces.has(guestIfaceKey('102'))).toBe(false);
   });
 
   it('fails over to the next node and stays there', async () => {

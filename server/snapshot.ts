@@ -11,6 +11,7 @@ import type {
   TrafficState, VolumeState, VpnState,
 } from '../shared/model.ts';
 import { PROTOCOLS, STAGES } from '../shared/model.ts';
+import { guestIfaceKey } from './collectors/network/proxmox.ts';
 
 const HEALTH_RANK: Record<Health, number> = { crit: 4, warn: 3, unknown: 2, off: 1, ok: 0 };
 const worst = (...hs: Health[]): Health => hs.reduce((a, b) => (HEALTH_RANK[b] > HEALTH_RANK[a] ? b : a), 'ok');
@@ -166,6 +167,8 @@ export class SnapshotBuilder {
         if (http && fresh(http.at, now)) return { ...base, state: http.up ? 'running' : 'stopped', health: http.up ? 'ok' : 'crit' };
         return { ...base, state: 'unknown', health: 'unknown' };
       }
+      const net = facts.ifaces.get(guestIfaceKey(c.name));
+      if (net && fresh(net.at, now, STALE_MS * 2) && c.state === 'running') Object.assign(base, { downBps: net.inBps, upBps: net.outBps });
       switch (c.state) {
         case 'running':
           if (httpDown || c.health === 'unhealthy') return { ...base, state: 'degraded', health: 'warn' };
