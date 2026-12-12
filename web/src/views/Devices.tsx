@@ -1,18 +1,43 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { ClientState, Snapshot } from '../../../shared/model.ts';
-import { Panel } from '../components/panels.tsx';
 import { fmtAgo } from '../lib/format.ts';
 
-type Filter = 'all' | 'wifi' | 'wired' | 'offline';
-const FILTERS: [Filter, string][] = [['all', 'All'], ['wifi', 'Wi-Fi'], ['wired', 'Wired'], ['offline', 'Offline']];
+type Filter = 'all' | 'wifi' | 'wired' | 'offline' | 'weak';
+type SortKey = 'group' | 'name' | 'ip' | 'conn' | 'signal' | 'link';
 const WEAK = 40;
 
 const bandClass = (b: string | null) => (b?.startsWith('6') ? 'b6' : b?.startsWith('5') ? 'b5' : b?.startsWith('2') ? 'b24' : 'bx');
+const ipNum = (ip: string | null) => (ip ? ip.split('.').reduce((n, p) => n * 256 + (Number(p) || 0), 0) : Infinity);
+
+/** One row per device; a box with several cables (bonded NICs share an IP and map node) shows once. */
+interface Row extends ClientState {
+  macs: string[];
+}
+
+function mergeLinks(list: ClientState[]): Row[] {
+  const out: Row[] = [];
+  const byNode = new Map<string, Row>();
+  for (const c of list) {
+    const key = c.node && c.ip ? `${c.node}|${c.ip}` : null;
+    const prev = key ? byNode.get(key) : undefined;
+    if (prev) {
+      prev.macs.push(c.mac);
+      prev.online ||= c.online;
+      continue;
+    }
+    const row: Row = { ...c, macs: [c.mac] };
+    if (key) byNode.set(key, row);
+    out.push(row);
+  }
+  return out;
+}
 
 export function DevicesView({ snap, now, onSelect }: { snap: Snapshot; now: number; onSelect: (id: string) => void }) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
-  const all = snap.clients;
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'group', dir: 1 });
+  const all = useMemo(() => mergeLinks(snap.clients), [snap.clients]);
+  const groupOrder = useMemo(() => [...new Set(snap.clients.map((c) => c.group))], [snap.clients]);
   const online = all.filter((c) => c.online);
   const wifi = online.filter((c) => c.conn === 'wifi');
   const bands = useMemo(() => {
@@ -26,99 +51,110 @@ export function DevicesView({ snap, now, onSelect }: { snap: Snapshot; now: numb
     if (filter === 'wifi' && (c.conn !== 'wifi' || !c.online)) return false;
     if (filter === 'wired' && (c.conn !== 'wired' || !c.online)) return false;
     if (filter === 'offline' && c.online) return false;
+    if (filter === 'weak' && !(c.online && c.conn === 'wifi' && c.signal != null && c.signal < WEAK)) return false;
     if (!q) return true;
     const s = q.toLowerCase();
-    return [c.name, c.ip, c.mac, c.model, c.type, c.group, c.ssid].some((v) => v?.toLowerCase().includes(s));
+    return [c.name, c.ip, ...c.macs, c.model, c.type, c.group, c.ssid].some((v) => v?.toLowerCase().includes(s));
   });
-  const groups = new Map<string, ClientState[]>();
-  for (const c of shown) groups.set(c.group, [...(groups.get(c.group) ?? []), c]);
+
+  const cmp = (a: Row, b: Row): number => {
+    switch (sort.key) {
+      case 'name': return a.name.localeCompare(b.name);
+      case 'ip': return ipNum(a.ip) - ipNum(b.ip);
+      case 'conn': return (a.conn === 'wifi' ? a.band ?? '' : '~').localeCompare(b.conn === 'wifi' ? b.band ?? '' : '~');
+      case 'signal': return (a.conn === 'wifi' ? a.signal ?? -1 : -2) - (b.conn === 'wifi' ? b.signal ?? -1 : -2);
+      case 'link': return (a.linkMbps ?? -1) - (b.linkMbps ?? -1);
+      default: return 0;
+    }
+  };
+  const sorted = sort.key === 'group' ? shown : [...shown].sort((a, b) => cmp(a, b) * sort.dir || a.name.localeCompare(b.name));
+  const sections: [string | null, Row[]][] = sort.key === 'group'
+    ? groupOrder.map((g) => [g, shown.filter((c) => c.group === g)] as [string, Row[]]).filter(([, l]) => l.length)
+    : [[null, sorted]];
+
+  const head = (key: SortKey, label: string, cls = '') => (
+    <th className={`${cls} ${sort.key === key ? 'on' : ''}`} onClick={() => setSort((s) => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : key === 'signal' || key === 'link' ? -1 : 1 }))}>
+      {label}{sort.key === key && key !== 'group' ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
+    </th>
+  );
 
   if (!all.length) {
     return (
-      <div className="grid" style={{ gap: 'var(--gap)' }}>
-        <Panel title="Devices">
-          <p className="muted">
-            No device list yet. A router collector (kind <code>netgear</code>) reads the router's attached-devices list once a
-            minute; once it has, every phone, TV and laptop on the network shows up here.
-          </p>
-        </Panel>
-      </div>
+      <p className="muted dev-empty">
+        No device list yet. A router collector (kind <code>netgear</code>) reads the router's attached-devices list once a minute;
+        once it has, every phone, TV and laptop on the network shows up here.
+      </p>
     );
   }
 
+  const stat = (f: Filter, value: number, label: string, extra?: ReactNode, warn = false) => (
+    <button className={`dev-stat ${filter === f ? 'on' : ''} ${warn && value ? 'warn' : ''}`} onClick={() => setFilter(filter === f ? 'all' : f)}>
+      <b>{value}</b> <span>{label}</span>{extra}
+    </button>
+  );
+
   return (
-    <div className="grid" style={{ gap: 'var(--gap)' }}>
-      <div className="grid four">
-        <div className="panel kpi">
-          <span className="l">Online now</span>
-          <div>
-            <div className="v">{online.length}</div>
-            <div className="s">{all.length} seen this week</div>
-          </div>
-        </div>
-        <div className="panel kpi">
-          <span className="l">On Wi-Fi</span>
-          <div>
-            <div className="v">{wifi.length}</div>
-            <div className="s dev-bands">
-              {bands.map(([b, n]) => <span key={b} className={`band ${bandClass(b)}`}>{b} · {n}</span>)}
-            </div>
-          </div>
-        </div>
-        <div className="panel kpi">
-          <span className="l">Wired</span>
-          <div>
-            <div className="v">{online.length - wifi.length}</div>
-            <div className="s">{online.filter((c) => c.group === 'Lab').length} of them on the lab map</div>
-          </div>
-        </div>
-        <div className="panel kpi">
-          <span className="l">Weak Wi-Fi signal</span>
-          <div>
-            <div className="v" style={{ color: weak.length ? '#fcd77a' : undefined }}>{weak.length}</div>
-            <div className="s">{weak.length ? weak.slice(0, 3).map((c) => c.name).join(', ') + (weak.length > 3 ? '…' : '') : `all above ${WEAK}%`}</div>
-          </div>
-        </div>
-      </div>
-
-      <div className="dev-controls">
+    <div className="devices">
+      <div className="dev-bar">
+        {stat('all', online.length, `online · ${all.length} this week`)}
+        {stat('wifi', wifi.length, 'on Wi-Fi', <span className="dev-bands">{bands.map(([b, n]) => <span key={b} className={`band ${bandClass(b)}`}>{b} · {n}</span>)}</span>)}
+        {stat('wired', online.length - wifi.length, 'wired')}
+        {stat('weak', weak.length, `weak signal (<${WEAK}%)`, undefined, true)}
+        {stat('offline', all.length - online.length, 'offline')}
+        <button className={`dev-stat ${sort.key === 'group' ? 'on' : ''}`} onClick={() => setSort({ key: 'group', dir: 1 })} title="Click a column heading to sort instead">
+          <span>Group by type</span>
+        </button>
         <input className="dev-search" placeholder="Search name, IP, MAC, model…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="dev-filters" role="tablist">
-          {FILTERS.map(([f, label]) => (
-            <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{label}</button>
-          ))}
-        </div>
-        <span className="muted">{shown.length} shown</span>
+        <span className="muted dev-count">{shown.length} shown</span>
       </div>
 
-      <div className="dev-groups">
-        {[...groups.entries()].map(([group, list]) => (
-          <Panel key={group} title={group} right={<span className="panel-note">{list.filter((c) => c.online).length}/{list.length} online</span>}>
-            <table className="table dev-table">
-              <tbody>
-                {list.map((c) => (
-                  <tr key={c.mac} className={`${c.online ? '' : 'off'} ${c.node ? 'link' : ''}`} onClick={c.node ? () => onSelect(c.node!) : undefined}>
-                    <td style={{ width: 14 }}><i className={`dot ${c.online ? 'on' : ''}`} /></td>
-                    <td className="dev-name" title={c.mac}>
-                      {c.name}
-                      {(c.model || c.type) && <span className="muted"> · {c.model ?? c.type}</span>}
-                    </td>
-                    <td className="n">{c.ip ?? '—'}</td>
-                    <td>{c.conn === 'wifi' ? <span className={`band ${bandClass(c.band)}`}>{c.band}</span> : <span className="band wired">wired</span>}</td>
-                    <td className="n" style={{ width: 90 }}>
-                      {c.signal != null && (
-                        <span className="sig" title={`signal ${c.signal}%`}>
-                          <i style={{ width: `${Math.max(4, Math.min(100, c.signal))}%`, background: c.signal < WEAK ? '#fbbf24' : '#4ade80' }} />
-                        </span>
-                      )}
-                    </td>
-                    <td className="n r">{c.online ? (c.linkMbps ? `${c.linkMbps} Mb/s` : '') : fmtAgo(c.lastSeen, now)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Panel>
-        ))}
+      <div className="dev-scroll">
+        <table className={`dev-table ${sort.key === 'group' ? 'grouped' : ''}`}>
+          <thead>
+            <tr>
+              <th className="c-dot" />
+              {head('name', 'Device')}
+              {sort.key !== 'group' && head('group', 'Group', 'c-group')}
+              {head('ip', 'IP', 'c-ip')}
+              {head('conn', 'Connection')}
+              {head('signal', 'Signal', 'c-sig')}
+              {head('link', 'Link / seen', 'r')}
+              <th className="c-mac">MAC</th>
+            </tr>
+          </thead>
+          {sections.map(([group, list]) => (
+            <tbody key={group ?? 'all'}>
+              {group && (
+                <tr className="dev-section">
+                  <td colSpan={8}>{group} <span className="muted">{list.filter((c) => c.online).length}/{list.length} online</span></td>
+                </tr>
+              )}
+              {list.map((c) => (
+                <tr key={c.mac} className={`${c.online ? '' : 'off'} ${c.node ? 'link' : ''}`} onClick={c.node ? () => onSelect(c.node!) : undefined}>
+                  <td className="c-dot"><i className={`dot ${c.online ? 'on' : ''}`} /></td>
+                  <td className="c-name" title={`${c.ip ?? ''} ${c.macs.join(', ')}`.trim()}>
+                    <span className="nm">{c.name}</span>
+                    {(c.model || c.type) && <span className="muted md"> · {c.model ?? c.type}</span>}
+                    {c.macs.length > 1 && <span className="muted md"> · {c.macs.length} links</span>}
+                  </td>
+                  {sort.key !== 'group' && <td className="c-group muted">{c.group}</td>}
+                  <td className="n c-ip">{c.ip ?? '—'}</td>
+                  <td>{c.conn === 'wifi' ? <span className={`band ${bandClass(c.band)}`}>{c.band}</span> : <span className="band wired">wired</span>}</td>
+                  <td className="c-sig">
+                    {c.conn === 'wifi' && c.signal != null && (
+                      <span className="sigwrap" title={`signal ${c.signal}%`}>
+                        <span className="sig"><i style={{ width: `${Math.max(4, Math.min(100, c.signal))}%`, background: c.signal < WEAK ? '#fbbf24' : '#4ade80' }} /></span>
+                        <span className="n">{c.signal}%</span>
+                      </span>
+                    )}
+                  </td>
+                  <td className="n r">{c.online ? (c.linkMbps ? `${c.linkMbps} Mb/s` : '') : fmtAgo(c.lastSeen, now)}</td>
+                  <td className="c-mac n">{c.macs.join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
       </div>
     </div>
   );
