@@ -11,7 +11,7 @@ import type {
   TrafficState, VolumeState, VpnState,
 } from '../shared/model.ts';
 import { PROTOCOLS, STAGES } from '../shared/model.ts';
-import { buildClients, guestIfaceKey } from './derive/clients.ts';
+import { buildClients, guestIfaceKey, pickAccessRouter, wifiTopology } from './derive/clients.ts';
 
 const HEALTH_RANK: Record<Health, number> = { crit: 4, warn: 3, unknown: 2, off: 1, ok: 0 };
 const worst = (...hs: Health[]): Health => hs.reduce((a, b) => (HEALTH_RANK[b] > HEALTH_RANK[a] ? b : a), 'ok');
@@ -89,6 +89,10 @@ export class SnapshotBuilder {
       toTopoLink(d, rates.get(d.id)!, mixes.get(d.id) ?? {}, history.dense(`link:${d.id}`, 30)),
     );
 
+    // --- home devices (router's attached list) -----------------------------
+    const clients = buildClients(facts, lab.clients, lab.topology.nodes, now);
+    const apRouter = pickAccessRouter(lab.topology.nodes.filter((n) => n.kind === 'router'), clients);
+
     // --- nodes -------------------------------------------------------------
     const linkTouching = (id: string) => links.filter((l) => l.from === id || l.to === id);
     const nodes: TopoNode[] = lab.topology.nodes.map((n) => {
@@ -100,7 +104,7 @@ export class SnapshotBuilder {
           break;
         case 'router':
           health = routerPing && fresh(routerPing.at, now) ? (routerPing.lossPct >= 100 ? 'crit' : 'ok') : linkTouching(n.id).some((l) => l.measured) ? 'ok' : 'unknown';
-          wifiClients = facts.wifi && fresh(facts.wifi.at, now, 5 * 60_000) ? facts.wifi.routerClients : null;
+          wifiClients = n.id === apRouter && facts.wifi && fresh(facts.wifi.at, now, 5 * 60_000) ? facts.wifi.routerClients : undefined;
           break;
         case 'switch':
           health = linkTouching(n.id).some((l) => l.measured) ? 'ok' : 'unknown';
@@ -138,6 +142,15 @@ export class SnapshotBuilder {
         href: n.href,
       };
     });
+
+    // Wi-Fi devices and extenders hang off the router that hands them out.
+    if (apRouter) {
+      const w = wifiTopology(clients, apRouter);
+      nodes.push(...w.nodes);
+      links.push(...w.links);
+      const ap = nodes.find((n) => n.id === apRouter);
+      if (ap && ap.wifiClients != null && w.nodes.length) ap.wifiClients = w.direct;
+    }
 
     // --- hosts -------------------------------------------------------------
     const hosts: HostState[] = hostIds.map((id) => {
@@ -330,7 +343,7 @@ export class SnapshotBuilder {
         ? { up: facts.tailscale.up, peersOnline: facts.tailscale.peersOnline }
         : { up: null, peersOnline: null },
       wifi,
-      clients: buildClients(facts, lab.clients, lab.topology.nodes, now),
+      clients,
       plex: { sessions: facts.plex && fresh(facts.plex.at, now) ? facts.plex.sessions : [] },
       traffic,
       sources: [...facts.sources.values()].map((s) => ({ id: s.id, kind: s.kind, ok: s.ok, lastOk: s.lastOk, error: s.lastError, note: s.note })),

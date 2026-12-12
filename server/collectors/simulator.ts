@@ -696,16 +696,19 @@ export class Simulator implements Collector {
   }
 
   private writeWifi(now: number, dt: number) {
-    // A small, made-up household for the Devices page (locally administered MACs, documentation IPs).
-    const demo: [string, string, string, number][] = [
-      ['Living room TV', '5GHz', 'TV', 72], ['Family tablet', '5GHz', 'Tablet', 64], ['Phone 1', '6GHz', 'Smart Phone', 81],
-      ['Phone 2', '5GHz', 'Smart Phone', 58], ['Kitchen speaker', '2.4GHz', 'Smart Speaker', 47], ['Thermostat', '2.4GHz', 'Thermostat', 39],
-      ['Doorbell camera', '2.4GHz', 'Camera', 33], ['Work laptop', '5GHz', 'Laptop', 70], ['Game console', 'wired', 'Game Console', 0],
+    // A small, made-up household for the Devices page and the map's Wi-Fi area (documentation MACs and
+    // IPs). The last three sit behind a range extender, which shows them under stand-in MACs that share
+    // its own first three bytes, as MAC-translating extenders do.
+    const demo: [string, string, string, number, boolean][] = [
+      ['Living room TV', '5GHz', 'TV', 72, false], ['Family tablet', '5GHz', 'Tablet', 64, false], ['Phone 1', '6GHz', 'Smart Phone', 81, false],
+      ['Phone 2', '5GHz', 'Smart Phone', 58, false], ['Kitchen speaker', '2.4GHz', 'Smart Speaker', 47, false], ['Work laptop', '5GHz', 'Laptop', 70, false],
+      ['Game console', 'wired', 'Game Console', 0, false], ['Upstairs extender', '5GHz', 'Extender', 52, false],
+      ['Thermostat', '2.4GHz', 'Thermostat', 39, true], ['Doorbell camera', '2.4GHz', 'Camera', 33, true], ['Bedroom TV', '5GHz', 'TV', 44, true],
     ];
     recordClients(
       this.facts,
-      demo.map(([name, conn, type, sig], i) => ({
-        mac: `02:00:5e:00:00:${(i + 16).toString(16)}`,
+      demo.map(([name, conn, type, sig, ext], i) => ({
+        mac: type === 'Extender' || ext ? `02:00:5e:00:00:${(i + 48).toString(16)}` : `00:00:5e:00:53:${(i + 16).toString(16)}`,
         name,
         ip: `198.51.100.${20 + i}`,
         conn,

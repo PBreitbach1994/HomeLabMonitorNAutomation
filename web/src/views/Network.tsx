@@ -134,7 +134,7 @@ function VLine({ link }: { link?: TopoLink }) {
 
 function TopologyTree({ snap, sel, onSel }: { snap: Snapshot; sel: string; onSel: (id: string) => void }) {
   const byId = new Map(snap.nodes.map((n) => [n.id, n]));
-  const kids = (id: string) => snap.nodes.filter((n) => n.parent === id);
+  const kids = (id: string) => snap.nodes.filter((n) => n.parent === id && !n.wifi);
   const upLink = (id: string) => snap.links.find((l) => l.to === id);
   const internet = snap.nodes.find((n) => n.kind === 'internet')!;
 

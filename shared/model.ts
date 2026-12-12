@@ -31,6 +31,8 @@ export interface TopoNode {
   wifiClients?: number | null;
   tag?: string;
   href?: string; // the device's page in NetBox
+  /** A Wi-Fi device from the router's attached-devices list (not from NetBox). */
+  wifi?: { mac: string; band: string | null; signal: number | null; group: string; linkMbps: number | null };
 }
 
 export interface TopoLink {
@@ -205,6 +207,10 @@ export interface ClientState {
   lastSeen: number;
   /** You gave it a name in the config. */
   named: boolean;
+  /** A Wi-Fi extender / access point that other devices connect through. */
+  extender: boolean;
+  /** The extender this device connects through (its MAC), or null when it's on the router itself. */
+  via: string | null;
 }
 
 export interface PlexSession {

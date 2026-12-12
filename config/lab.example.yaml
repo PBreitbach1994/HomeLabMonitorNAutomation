@@ -146,3 +146,5 @@ collectors:
 # clients:
 #   "00:00:5e:00:53:01": { name: Living room TV, group: TV & streaming }
 #   "00:00:5e:00:53:02": { name: Guest phone, hide: true }
+#   "02:00:5e:00:53:10": { name: Upstairs extender, extender: true }    # normally guessed from the device type
+#   "00:00:5e:00:53:03": { via: "02:00:5e:00:53:10" }                    # on that extender (normally worked out)

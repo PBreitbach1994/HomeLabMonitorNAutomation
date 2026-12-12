@@ -7,7 +7,7 @@
 
 import type { ClientOverride } from '../config.ts';
 import type { ClientFact, FactStore } from '../facts.ts';
-import type { ClientState } from '../../shared/model.ts';
+import type { ClientState, NodeKind, TopoLink, TopoNode } from '../../shared/model.ts';
 
 /** "AA-BB-CC-DD-EE-FF" / "aabb.ccdd.eeff" → "aa:bb:cc:dd:ee:ff"; null if it isn't a MAC. */
 export function normMac(v: string | undefined): string | null {
@@ -89,7 +89,22 @@ export function buildClients(
       online: listFresh && c.lastSeen === facts.clientsAt,
       lastSeen: c.lastSeen,
       named: !!o.name,
+      extender: wifi && (o.extender ?? looksLikeExtender(c)),
+      via: null,
     });
+  }
+  // Which extender each Wi-Fi device is on: your `via`, else the MAC-translation rule.
+  const extenders = out.filter((c) => c.extender);
+  const extMacs = new Set(extenders.map((e) => e.mac));
+  for (const c of out) {
+    if (c.conn !== 'wifi' || c.extender) continue;
+    const want = ov.get(c.mac)?.via;
+    if (want) {
+      const m = normMac(want);
+      c.via = m && extMacs.has(m) ? m : null; // "router" (or an unknown MAC) → on the router
+      continue;
+    }
+    c.via = extenders.find((e) => proxiedBy(c.mac, e.mac))?.mac ?? null;
   }
   const order = (g: string) => {
     const i = (CLIENT_GROUPS as readonly string[]).indexOf(g);
@@ -98,5 +113,71 @@ export function buildClients(
   return out.sort((a, b) => order(a.group) - order(b.group) || a.group.localeCompare(b.group) || Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 
+const EXTENDER = /\b(extender|repeater|range ?ext\w*|mesh ?(node|point|satellite)|satellite)\b/i;
+
+/** Looks like a Wi-Fi extender / repeater, from the router's device type, model or name. */
+export const looksLikeExtender = (c: { type: string | null; model: string | null; name: string | null }) =>
+  [c.type, c.model, c.name].some((t) => !!t && EXTENDER.test(t));
+
+/**
+ * Extenders that bridge by MAC translation (TP-Link RE-series and many others) show each device behind
+ * them to the router under a stand-in MAC: the extender's own first three bytes with the
+ * "locally administered" bit set. That's how a device is placed behind its extender.
+ */
+export function proxiedBy(mac: string, extenderMac: string): boolean {
+  if (mac === extenderMac) return false;
+  const a = mac.split(':');
+  const b = extenderMac.split(':');
+  return (parseInt(a[0], 16) & 2) === 2 && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
+
 /** Proxmox guest traffic is stored under this iface key. */
 export const guestIfaceKey = (name: string) => `guest:${name}`;
+
+/** Map node id for a Wi-Fi device or extender from the router's list. */
+export const wifiNodeId = (mac: string) => `wifi:${mac}`;
+
+/** The router whose LAN the devices are on: most client IPs share its first three octets; else the last router. */
+export function pickAccessRouter(routers: { id: string; ip?: string }[], clients: ClientState[]): string | null {
+  if (!routers.length) return null;
+  const net = (ip: string | null | undefined) => (ip ? ip.split('/')[0].split('.').slice(0, 3).join('.') : null);
+  const score = (r: { ip?: string }) => clients.filter((c) => c.ip && net(c.ip) === net(r.ip)).length;
+  const best = [...routers].sort((a, b) => score(b) - score(a))[0];
+  return score(best) > 0 ? best.id : routers[routers.length - 1].id;
+}
+
+/**
+ * Wi-Fi devices and extenders as map nodes: each extender hangs off the router over a Wi-Fi link,
+ * and each online Wi-Fi device hangs off the router or its extender. Devices already on the map
+ * (matched by IP) are left alone.
+ */
+export function wifiTopology(clients: ClientState[], routerId: string): { nodes: TopoNode[]; links: TopoLink[]; direct: number } {
+  const nodes: TopoNode[] = [];
+  const links: TopoLink[] = [];
+  const live = clients.filter((c) => c.conn === 'wifi' && c.online && !c.node);
+  const behind = (mac: string) => live.filter((c) => !c.extender && c.via === mac).length;
+  for (const e of live.filter((c) => c.extender)) {
+    const id = wifiNodeId(e.mac);
+    nodes.push({
+      id, label: e.name, sublabel: e.model ?? 'Wi-Fi extender', kind: 'mesh', parent: routerId, linkId: `${id}-up`,
+      health: 'ok', ip: e.ip ?? undefined, model: e.model ?? undefined, wifiClients: behind(e.mac),
+    });
+    links.push({
+      id: `${id}-up`, from: routerId, to: id, medium: 'wifi', speedBps: (e.linkMbps ?? 0) * 1e6, measured: false,
+      downBps: null, upBps: null, util: null, mix: {}, history: [], port: e.band ?? undefined,
+    });
+  }
+  const extIds = new Set(nodes.map((n) => n.id));
+  let direct = 0;
+  for (const c of live.filter((x) => !x.extender)) {
+    const parent = c.via && extIds.has(wifiNodeId(c.via)) ? wifiNodeId(c.via) : routerId;
+    if (parent === routerId) direct++;
+    const kind: NodeKind = c.group === 'Computers' ? 'laptop' : 'device';
+    nodes.push({
+      id: wifiNodeId(c.mac), label: c.name, sublabel: c.group, kind, parent, health: 'ok',
+      ip: c.ip ?? undefined, model: c.model ?? undefined,
+      wifi: { mac: c.mac, band: c.band, signal: c.signal, group: c.group, linkMbps: c.linkMbps },
+    });
+  }
+  return { nodes, links, direct };
+}

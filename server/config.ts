@@ -82,6 +82,10 @@ export interface ClientOverride {
   group?: string;
   /** Leave this device off the Devices page. */
   hide?: boolean;
+  /** Which access point it's on: "router", or the MAC of a Wi-Fi extender. Normally worked out for you. */
+  via?: string;
+  /** Treat this device as a Wi-Fi extender / access point (normally guessed from the router's device type). */
+  extender?: boolean;
 }
 
 export interface LabConfig {

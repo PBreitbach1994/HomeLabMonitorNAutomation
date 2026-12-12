@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildClients, guessGroup, normMac, recordClients, type AttachedDevice } from '../derive/clients.ts';
+import { buildClients, guessGroup, normMac, pickAccessRouter, proxiedBy, recordClients, wifiTopology, type AttachedDevice } from '../derive/clients.ts';
 import { FactStore } from '../facts.ts';
 
 const dev = (mac: string, extra: Partial<AttachedDevice> = {}): AttachedDevice => ({
@@ -49,6 +49,37 @@ describe('home network devices', () => {
     recordClients(facts, [dev('aa:bb:cc:00:00:07', { name: 'HP', ip: '192.168.1.7', conn: 'wired' })], 3000);
     const named = buildClients(facts, undefined, [{ id: 'pve1', label: 'Proxmox 1', ip: '192.168.1.7/24' }], 3000);
     expect(named.find((c) => c.mac === 'aa:bb:cc:00:00:07')).toMatchObject({ name: 'Proxmox 1', group: 'Lab' }); // map label beats the router's
+  });
+
+  it('finds extenders and the devices behind them', () => {
+    expect(proxiedBy('02:00:5e:11:22:33', '02:00:5e:aa:bb:cc')).toBe(true); // stand-in MAC, same first 3 bytes
+    expect(proxiedBy('00:00:5e:11:22:33', '00:00:5e:aa:bb:cc')).toBe(false); // globally unique MAC: on the router
+    expect(proxiedBy('02:00:5f:11:22:33', '02:00:5e:aa:bb:cc')).toBe(false);
+    const facts = new FactStore();
+    recordClients(facts, [
+      dev('02:00:5e:00:00:01', { name: 'RE extender', type: 'Extender', ip: '192.168.1.50' }),
+      dev('02:00:5e:00:00:02', { name: 'Speaker', ip: '192.168.1.51' }),
+      dev('00:00:5e:00:53:03', { name: 'Phone', type: 'Smart Phone', ip: '192.168.1.52' }),
+      dev('00:00:5e:00:53:04', { name: 'Laptop', type: 'Laptop', ip: '192.168.1.53' }),
+      dev('00:00:5e:00:53:05', { name: 'NAS', ip: '192.168.1.5', conn: 'wired' }),
+    ], 1000);
+    const list = buildClients(facts, { '00:00:5e:00:53:04': { via: '02:00:5e:00:00:01' } }, [{ id: 'nas', label: 'NAS', ip: '192.168.1.5/24' }], 2000);
+    const by = Object.fromEntries(list.map((c) => [c.name, c]));
+    expect(by['RE extender']).toMatchObject({ extender: true, via: null });
+    expect(by['Speaker'].via).toBe('02:00:5e:00:00:01');
+    expect(by['Phone'].via).toBeNull();
+    expect(by['Laptop'].via).toBe('02:00:5e:00:00:01'); // your `via` wins
+    const routers = [{ id: 'isp', ip: '10.9.9.1/24' }, { id: 'home', ip: '192.168.1.1/24' }];
+    expect(pickAccessRouter(routers, list)).toBe('home');
+    const w = wifiTopology(list, 'home');
+    const n = Object.fromEntries(w.nodes.map((x) => [x.label, x]));
+    expect(n['RE extender']).toMatchObject({ kind: 'mesh', parent: 'home', wifiClients: 2 });
+    expect(n['Speaker'].parent).toBe('wifi:02:00:5e:00:00:01');
+    expect(n['Phone']).toMatchObject({ parent: 'home', kind: 'device', wifi: { band: '5GHz' } });
+    expect(n['Laptop'].kind).toBe('laptop');
+    expect(n['NAS']).toBeUndefined(); // wired, and already on the map
+    expect(w.direct).toBe(1);
+    expect(w.links).toEqual([expect.objectContaining({ from: 'home', to: 'wifi:02:00:5e:00:00:01', medium: 'wifi', measured: false })]);
   });
 
   it('forgets devices not seen for a week', () => {

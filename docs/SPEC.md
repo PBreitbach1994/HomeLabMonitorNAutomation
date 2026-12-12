@@ -82,7 +82,17 @@ Beams carry particles proportional to throughput. Under each host: its container
 - Grouped (Phones & tablets, Computers, TV & streaming, Gaming, Smart home, Network, Lab, Other);
   names and groups can be set per MAC under `clients:` in the config. Devices whose IP is on the
   map are grouped as Lab and open that node on the Network view.
-- Search by name/IP/MAC/model; filters All / Wi-Fi / Wired / Offline.
+- One full-width list, sortable by any column or grouped by type; filter chips for online, Wi-Fi,
+  wired, weak signal and offline. Bonded NICs on one map node show as one row.
+- Wi-Fi extenders (guessed from the router's device type, or `extender: true`) and the devices behind
+  them (MAC-translating extenders show them under stand-in MACs sharing the extender's first three
+  bytes; or set `via: <extender MAC>`) are shown as "via <extender>".
+
+### 3.5 Wi-Fi on the map
+
+Below the wired tree, the map draws one cluster per access point: the router's own radio, then each
+extender / mesh node, with its online Wi-Fi devices as chips (name, band colour, signal). Devices
+already on the map are not repeated. The router → extender hop is a Wi-Fi link with no counters.
 
 ---
 

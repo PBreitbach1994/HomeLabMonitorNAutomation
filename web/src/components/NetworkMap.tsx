@@ -12,7 +12,12 @@ const LEAF_H = 38;
 const SWITCH_W = 152;
 const SWITCH_H = 44;
 
-type Shape = 'globe' | 'diamond' | 'switch' | 'leaf' | 'orb';
+const CHIP_W = 178;
+const CHIP_H = 26;
+const CHIP_STEP_X = 188;
+const CHIP_STEP_Y = 32;
+
+type Shape = 'globe' | 'diamond' | 'switch' | 'leaf' | 'orb' | 'chip';
 
 interface Placed {
   node: TopoNode;
@@ -26,9 +31,15 @@ interface Layout {
   placed: Map<string, Placed>;
   curves: Map<string, Curve>;
   wanCurve: Curve | null;
+  /** Faint Wi-Fi lines that aren't links: each router → its own radio orb. */
+  airLines: Curve[];
 }
 
 const isMesh = (n: TopoNode) => n.kind === 'mesh';
+const isChip = (n: TopoNode) => !!n.wifi;
+/** The router's own radio is drawn as an orb in the Wi-Fi area; clicks on it select the router. */
+export const RADIO = '~radio';
+const BAND_COLOR = (b: string | null | undefined) => (b?.startsWith('6') ? '#c4b5fd' : b?.startsWith('5') ? '#93c5fd' : b?.startsWith('2') ? '#fcd77a' : '#8b97ab');
 
 function shapeOf(n: TopoNode, isLeaf: boolean): Shape {
   if (n.kind === 'internet') return 'globe';
@@ -56,13 +67,18 @@ function leftAnchor(p: Placed): Pt {
   }
 }
 
-/** Left→right tree: internal nodes in depth columns, every leaf in the right column, mesh along the bottom. */
+/**
+ * Left→right tree: internal nodes in depth columns, every wired leaf in the right column. Below it, the
+ * Wi-Fi area: one cluster per access point (the router's own radio, then each extender / mesh node),
+ * with that access point's devices as small chips underneath.
+ */
 export function layoutMap(nodes: TopoNode[]): Layout {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const children = new Map<string, string[]>();
   for (const n of nodes) if (n.parent) children.set(n.parent, [...(children.get(n.parent) ?? []), n.id]);
   const root = nodes.find((n) => n.kind === 'internet') ?? nodes[0];
-  const wiredKids = (id: string) => (children.get(id) ?? []).filter((c) => !isMesh(byId.get(c)!));
+  const wiredKids = (id: string) => (children.get(id) ?? []).filter((c) => !isMesh(byId.get(c)!) && !isChip(byId.get(c)!));
+  const chipKids = (id: string) => (children.get(id) ?? []).filter((c) => isChip(byId.get(c)!));
 
   const leaves: string[] = [];
   const internal: { id: string; depth: number }[] = [];
@@ -77,9 +93,26 @@ export function layoutMap(nodes: TopoNode[]): Layout {
   walk(root.id, 0);
   const mesh = nodes.filter(isMesh);
 
+  // Wi-Fi clusters: routers with devices on their own radio, then every mesh / extender node.
+  const radios = nodes.filter((n) => n.kind === 'router' && chipKids(n.id).length);
+  const clusters = [
+    ...radios.map((r) => ({ head: `${r.id}${RADIO}`, router: r, chips: chipKids(r.id) })),
+    ...mesh.map((m) => ({ head: m.id, router: null as TopoNode | null, chips: chipKids(m.id) })),
+  ];
+
   const top = 60;
   const gap = 50;
-  const H = Math.max(560, top + leaves.length * gap + 30);
+  const treeH = Math.max(clusters.length ? 470 : 560, top + leaves.length * gap + 30);
+  const totalCols = Math.max(1, Math.floor((W - 60) / CHIP_STEP_X));
+  const chipCount = clusters.reduce((a, c) => a + c.chips.length, 0);
+  const cols = clusters.map((c) => Math.max(1, Math.round((c.chips.length / Math.max(1, chipCount)) * totalCols)));
+  while (cols.reduce((a, b) => a + b, 0) > totalCols && cols.some((c) => c > 1)) cols[cols.indexOf(Math.max(...cols))]--;
+  const rows = clusters.map((c, i) => Math.ceil(c.chips.length / cols[i]));
+  const zoneTop = treeH + 10;
+  const orbY = zoneTop + 34;
+  const chipTop = orbY + 76; // below the orb's two label lines
+  const H = clusters.length ? chipTop + Math.max(0, ...rows) * CHIP_STEP_Y + 24 : treeH;
+
   const placed = new Map<string, Placed>();
   leaves.forEach((id, i) => {
     placed.set(id, { node: byId.get(id)!, x: 1000, y: top + i * gap + gap / 2, shape: 'leaf' });
@@ -95,7 +128,7 @@ export function layoutMap(nodes: TopoNode[]): Layout {
     const p = placed.get(id);
     if (p) return p.y;
     const kids = wiredKids(id);
-    if (!kids.length) return H / 2;
+    if (!kids.length) return treeH / 2;
     const ys = kids.map(yOf);
     return ys.reduce((a, b) => a + b, 0) / ys.length;
   };
@@ -103,13 +136,29 @@ export function layoutMap(nodes: TopoNode[]): Layout {
     const n = byId.get(id)!;
     placed.set(id, { node: n, x: colX(depth), y: yOf(id), shape: shapeOf(n, false) });
   }
-  // Keep the internet + router comfortably above the mesh row.
-  const meshY = H - 92;
-  for (const p of placed.values()) if ((p.shape === 'globe' || p.shape === 'diamond') && p.y > meshY - 150) p.y = meshY - 150;
 
-  mesh.forEach((n, i) => {
-    const x = mesh.length === 1 ? 330 : 140 + (i * 470) / (mesh.length - 1);
-    placed.set(n.id, { node: n, x, y: meshY, shape: 'orb' });
+  const airLines: Curve[] = [];
+  const usedW = cols.reduce((a, b) => a + b, 0) * CHIP_STEP_X;
+  let x0 = (W - usedW) / 2;
+  clusters.forEach((c, i) => {
+    const w = cols[i] * CHIP_STEP_X;
+    const cx = x0 + w / 2;
+    const head: TopoNode = c.router
+      ? { id: c.head, label: `${c.router.label} Wi-Fi`, sublabel: 'router radio', kind: 'mesh', health: c.router.health, wifiClients: c.router.wifiClients }
+      : byId.get(c.head)!;
+    placed.set(c.head, { node: head, x: cx, y: orbY, shape: 'orb' });
+    if (c.router) {
+      const r = placed.get(c.router.id);
+      if (r) airLines.push(vCurve({ x: r.x, y: r.y + 15 }, { x: cx, y: orbY - 13 }, 0.55));
+    }
+    c.chips.forEach((id, k) => {
+      const col = k % cols[i];
+      const row = Math.floor(k / cols[i]);
+      const x = x0 + col * CHIP_STEP_X + CHIP_STEP_X / 2;
+      const y = chipTop + row * CHIP_STEP_Y;
+      placed.set(id, { node: byId.get(id)!, x, y, shape: 'chip' });
+    });
+    x0 += w;
   });
 
   const curves = new Map<string, Curve>();
@@ -119,15 +168,19 @@ export function layoutMap(nodes: TopoNode[]): Layout {
     const a = placed.get(n.parent);
     const b = placed.get(n.id);
     if (!a || !b) continue;
-    if (b.shape === 'orb') {
-      curves.set(n.linkId, vCurve({ x: a.x, y: a.y + 15 }, leftAnchor(b), 0.55));
+    if (b.shape === 'orb' && a.shape === 'orb') {
+      curves.set(n.linkId, hCurve({ x: a.x + 22, y: a.y }, { x: b.x - 22, y: b.y }, 0.5));
+    } else if (b.shape === 'orb') {
+      // An extender hangs off its router's radio orb when there is one, else off the router itself.
+      const radio = placed.get(`${n.parent}${RADIO}`);
+      curves.set(n.linkId, radio ? hCurve({ x: radio.x + 22, y: radio.y }, { x: b.x - 22, y: b.y }, 0.5) : vCurve({ x: a.x, y: a.y + 15 }, leftAnchor(b), 0.55));
     } else {
       const c = hCurve(rightAnchor(a), leftAnchor(b), 0.5);
       curves.set(n.linkId, c);
       if (a.shape === 'globe') wanCurve = c;
     }
   }
-  return { H, placed, curves, wanCurve };
+  return { H, placed, curves, wanCurve, airLines };
 }
 
 const mixOf = (l: TopoLink) =>
@@ -310,6 +363,11 @@ export function NetworkMap({ snap, onSelect }: { snap: Snapshot; onSelect?: (nod
               );
             })}
 
+            {/* Wi-Fi: router radio and each access point's devices */}
+            {layout.airLines.map((c, i) => (
+              <path key={`air-${i}`} d={curvePath(c)} fill="none" stroke={MEDIUM_COLOR.wifi} strokeWidth={1} strokeOpacity={0.35} strokeDasharray="1.5 5" strokeLinecap="round" />
+            ))}
+
             {/* nodes */}
             {[...placed.values()].map((p) => (
               <NodeGlyph
@@ -319,7 +377,7 @@ export function NetworkMap({ snap, onSelect }: { snap: Snapshot; onSelect?: (nod
                 childLinks={p.shape === 'switch' ? childLinks(p.node.id) : []}
                 onHover={(e) => tipAt(e, { kind: 'node', node: p.node })}
                 onLeave={() => setTip(null)}
-                onClick={() => onSelect?.(p.node.id)}
+                onClick={() => onSelect?.(p.node.id.endsWith(RADIO) ? p.node.id.slice(0, -RADIO.length) : p.node.id)}
               />
             ))}
           </svg>
@@ -433,6 +491,25 @@ function NodeGlyph({
         </g>
       );
     }
+    case 'chip': {
+      const w = n.wifi!;
+      const left = x - CHIP_W / 2;
+      const color = BAND_COLOR(w.band);
+      return (
+        <g {...handlers}>
+          <rect x={left} y={y - CHIP_H / 2} width={CHIP_W} height={CHIP_H} rx={CHIP_H / 2} fill="#111a2a" stroke="#24324b" />
+          <circle cx={left + 12} cy={y} r={3.2} fill={color} />
+          <text className="svg-label" x={left + 22} y={y + 3.5} fontSize={10} fontWeight={600}>
+            {n.label.length > 21 ? `${n.label.slice(0, 20)}…` : n.label}
+          </text>
+          {w.signal != null && (
+            <text className="svg-mono" x={left + CHIP_W - 10} y={y + 3.5} textAnchor="end" fontSize={8.5} fill={w.signal < 40 ? '#fbbf24' : '#8b97ab'}>
+              {w.signal}%
+            </text>
+          )}
+        </g>
+      );
+    }
     default: {
       const total = link?.measured ? linkTotal(link) : null;
       const left = x - LEAF_W / 2;
@@ -530,6 +607,13 @@ function MapTip({ tip, snap, boxWidth }: { tip: Tip; snap: Snapshot; boxWidth: n
         <span>Status</span>
         <b>{n.health === 'ok' ? 'Online' : n.health === 'unknown' ? 'No data' : n.health === 'crit' ? 'Down' : 'Warning'}</b>
       </div>
+      {n.wifi && (
+        <>
+          <div className="r"><span>Wi-Fi</span><b>{n.wifi.band ?? '—'}{n.wifi.linkMbps ? ` · ${n.wifi.linkMbps} Mb/s` : ''}</b></div>
+          <div className="r"><span>Signal</span><b>{n.wifi.signal == null ? '—' : `${n.wifi.signal}%`}</b></div>
+          <div className="r"><span>Group</span><b>{n.wifi.group}</b></div>
+        </>
+      )}
       {n.wifiClients != null && (
         <div className="r">
           <span>Wi-Fi clients</span>

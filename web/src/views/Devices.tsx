@@ -38,6 +38,7 @@ export function DevicesView({ snap, now, onSelect }: { snap: Snapshot; now: numb
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'group', dir: 1 });
   const all = useMemo(() => mergeLinks(snap.clients), [snap.clients]);
   const groupOrder = useMemo(() => [...new Set(snap.clients.map((c) => c.group))], [snap.clients]);
+  const extName = useMemo(() => new Map(snap.clients.filter((c) => c.extender).map((c) => [c.mac, c.name])), [snap.clients]);
   const online = all.filter((c) => c.online);
   const wifi = online.filter((c) => c.conn === 'wifi');
   const bands = useMemo(() => {
@@ -139,7 +140,10 @@ export function DevicesView({ snap, now, onSelect }: { snap: Snapshot; now: numb
                   </td>
                   {sort.key !== 'group' && <td className="c-group muted">{c.group}</td>}
                   <td className="n c-ip">{c.ip ?? '—'}</td>
-                  <td>{c.conn === 'wifi' ? <span className={`band ${bandClass(c.band)}`}>{c.band}</span> : <span className="band wired">wired</span>}</td>
+                  <td>
+                    {c.conn === 'wifi' ? <span className={`band ${bandClass(c.band)}`}>{c.band}</span> : <span className="band wired">wired</span>}
+                    {c.via && <span className="muted dev-via"> via {extName.get(c.via) ?? 'extender'}</span>}
+                  </td>
                   <td className="c-sig">
                     {c.conn === 'wifi' && c.signal != null && (
                       <span className="sigwrap" title={`signal ${c.signal}%`}>

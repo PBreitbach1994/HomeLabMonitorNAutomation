@@ -28,7 +28,8 @@ describe('simulator end to end', () => {
     it(`produces a consistent snapshot (seed ${seed})`, () => {
       const s = run(seed);
       // every link measured, and its protocol split adds back up to its traffic
-      for (const l of s.links) {
+      // (links from the router's device list, e.g. to a Wi-Fi extender, have no counters to read)
+      for (const l of s.links.filter((x) => !x.id.startsWith('wifi:'))) {
         expect(l.measured).toBe(true);
         const total = (l.downBps ?? 0) + (l.upBps ?? 0);
         const mix = PROTOCOLS.reduce((a, p) => a + (l.mix[p] ?? 0), 0);
